@@ -7,6 +7,7 @@ Android 离线密码与验证器数据转换工具。导入文件后预览、筛
 
 - Monica 原生 ZIP、加密 ZIP、JSON / CSV 备份兼容；暂不支持 MDBX。
 - Bitwarden、KeePass KDBX、1Password 及多种验证器格式转换。具体导入、导出能力可在应用的「格式」页面查看。
+- Proton Pass 原生 JSON/ZIP、LastPass、NordPass、Dashlane CSV/ZIP；2FAS 明文/加密备份、Ente Auth、Bitwarden 验证器 JSON。
 - 浏览器密码 CSV：Via、Chrome、Edge、Brave、Opera、Vivaldi、Firefox、Safari / Apple 密码。
 - TOTP / HOTP 二维码及 Google 验证器迁移二维码，支持相机、图片、粘贴和分享入口，以及多账号、分片导入。
 - Monica 的配色、调色、日间 / 夜间模式和应用内 DPI 设置。
@@ -45,6 +46,7 @@ Windows PowerShell 使用 `./gradlew.bat`。产物位于：
 
 功能与验证记录：
 
+- [全部格式的支持方向、互通证据与限制](docs/format-coverage.md)
 - [浏览器密码格式](docs/browser-passwords.md)
 - [转换检查与重复记录处理](docs/migration-review.md)
 - [Monica 备份](docs/monica-backups.md)

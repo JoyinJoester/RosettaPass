@@ -219,6 +219,11 @@ object KeePassTotpCodec {
 
     fun parseOtpAuthUri(uri: String, fallbackIssuer: String = "", fallbackAccount: String = ""): OtpCredential? {
         val trimmed = uri.trim()
+        if (trimmed.startsWith("steam://", ignoreCase = true)) {
+            val secret = normalizeSecret(trimmed.substringAfter("://"))
+            return if (isValidSecret(secret)) OtpCredential(secret, fallbackIssuer, fallbackAccount,
+                digits = 5, otpType = OtpType.STEAM) else null
+        }
         if (trimmed.startsWith("motp://", ignoreCase = true)) {
             return runCatching {
                 val match = Regex("^motp://(.*?):(.*?)\\?(.*)$", RegexOption.IGNORE_CASE)

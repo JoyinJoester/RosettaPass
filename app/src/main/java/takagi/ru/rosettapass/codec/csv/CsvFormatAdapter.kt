@@ -7,6 +7,7 @@ import java.io.StringReader
 import java.util.Locale
 
 object CsvFormatAdapter {
+    private val nativeAuthenticatorHeader = listOf("folder", "favorite", "type", "name", "login_uri", "login_totp")
 
     fun detectCsvFormat(text: String): FormatId {
         val reader = BufferedReader(StringReader(text.removePrefix("\uFEFF")))
@@ -14,6 +15,8 @@ object CsvFormatAdapter {
         if (firstRecord.isBlank()) return FormatId.CHROME_CSV
         val headers = CsvRecords.fields(firstRecord, CsvRecords.delimiter(firstRecord)).map { it.trim().lowercase(Locale.ROOT) }
         val headerSet = headers.toSet()
+        ManagerCsvAdapter.detect(headerSet)?.let { return it }
+        if (headers == nativeAuthenticatorHeader) return FormatId.BITWARDEN_AUTH_CSV
 
         if (headers.firstOrNull() == "secretinputexportfile") {
             return FormatId.PASSWORD_KEYBOARD_CSV
@@ -72,7 +75,10 @@ object CsvFormatAdapter {
             val record = CsvRecords.read(reader) ?: break
             if (record.isBlank()) continue
             val cols = CsvRecords.fields(record)
-            require(cols.size <= headerFields.size) { "CSV row contains more fields than its header" }
+            // The Android Authenticator exporter appends issuer/period/digits without naming them.
+            val nativeAuthenticatorExtras = format == FormatId.BITWARDEN_AUTH_CSV &&
+                headerFields == nativeAuthenticatorHeader && cols.size == 9
+            require(cols.size <= headerFields.size || nativeAuthenticatorExtras) { "CSV row contains more fields than its header" }
             fun col(vararg names: String): String {
                 for (n in names) {
                     val idx = headerMap[n.lowercase(Locale.ROOT)] ?: continue
@@ -89,6 +95,10 @@ object CsvFormatAdapter {
                     val favorite = col("favorite") in setOf("1", "true")
                     val totpRaw = col("totp", "login_totp", "otpauth", "secret")
                     val otp = KeePassTotpCodec.parse(KeePassTotpCodec.Fields(otp = totpRaw, issuer = name))
+                    if (nativeAuthenticatorExtras) require(otp != null && cols[6] == otp.issuer &&
+                        cols[7].toIntOrNull() == otp.period && cols[8].toIntOrNull() == otp.digits) {
+                        "Bitwarden Authenticator trailing OTP metadata does not match the URI"
+                    }
                     if (otp != null) {
                         items += VaultItem(
                             type = ItemType.TOTP,

@@ -1,0 +1,3 @@
+name,url,additional_urls,username,password,note,cardholdername,type,folder,custom_fields
+Synthetic Login,https://example.invalid,[], user ,"  synthetic,""secret""
+line2  ", note ,,password,Work,[]

@@ -24,7 +24,12 @@ fun FormatId.icon(): ImageVector = when (this) {
     FormatId.ONEPASSWORD_1PUX -> Icons.Rounded.Inventory2
     FormatId.ONEPASSWORD_CSV -> Icons.Rounded.LooksOne
     FormatId.PROTON_PASS_CSV -> Icons.Rounded.VerifiedUser
-    FormatId.BITWARDEN_AUTH_CSV -> Icons.Rounded.Timer
+    FormatId.PROTON_PASS_JSON -> Icons.Rounded.Inventory2
+    FormatId.LASTPASS_CSV, FormatId.NORDPASS_CSV, FormatId.DASHLANE_CSV -> Icons.Rounded.TableRows
+    FormatId.DASHLANE_ZIP -> Icons.Rounded.Inventory2
+    FormatId.TWO_FAS_JSON, FormatId.ENTE_AUTH_TXT -> Icons.Rounded.Timer
+    FormatId.TWO_FAS_ENCRYPTED, FormatId.ENTE_AUTH_ENCRYPTED -> Icons.Rounded.EnhancedEncryption
+    FormatId.BITWARDEN_AUTH_CSV, FormatId.BITWARDEN_AUTH_JSON -> Icons.Rounded.Timer
     FormatId.AEGIS_JSON -> Icons.Rounded.Security
     FormatId.OTP_URI_TXT -> Icons.Rounded.QrCode2
     FormatId.STRATUM_BACKUP -> Icons.Rounded.Layers

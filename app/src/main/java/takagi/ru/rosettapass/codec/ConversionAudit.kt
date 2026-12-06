@@ -60,6 +60,7 @@ object ConversionAudit {
         if (target in setOf(FormatId.MONICA_ZIP, FormatId.MONICA_ZIP_ENCRYPTED))
             return MonicaFormatAdapter.previewItem(item, target == FormatId.MONICA_ZIP_ENCRYPTED)
         val plain = when (target) {
+            FormatId.TWO_FAS_ENCRYPTED -> FormatId.TWO_FAS_JSON
             FormatId.BITWARDEN_JSON_ENCRYPTED -> FormatId.BITWARDEN_JSON
             FormatId.CXF_SYSTEM -> FormatId.CXF_JSON
             else -> target

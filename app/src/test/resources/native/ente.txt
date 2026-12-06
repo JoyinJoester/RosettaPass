@@ -1,0 +1,1 @@
+otpauth://totp/Rosetta%20Interop:synthetic%40example.invalid?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Rosetta%20Interop&algorithm=SHA256&digits=8&period=60&codeDisplay=%7B%22tags%22%3A%20%5B%22Work%22%5D%2C%20%22note%22%3A%20%22%20synthetic%20note%20%22%2C%20%22pinned%22%3A%20true%2C%20%22trashed%22%3A%20false%7D

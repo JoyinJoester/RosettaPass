@@ -1,0 +1,3 @@
+url,username,password,extra,name,grouping,fav,totp
+https://example.invalid, user ,"  synthetic,""secret""
+line2  ", note ,Synthetic Login,Work,1,otpauth://totp/Rosetta%20Interop:synthetic%40example.invalid?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Rosetta%20Interop&algorithm=SHA256&digits=8&period=60

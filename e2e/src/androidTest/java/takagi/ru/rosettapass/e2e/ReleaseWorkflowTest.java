@@ -143,6 +143,39 @@ public class ReleaseWorkflowTest {
     }
     @After public void restoreRotation() throws Exception { device.unfreezeRotation(); }
 
+    @Test public void expandedNativeBackupsImportAndConvertThroughReleaseUi() throws Exception {
+        String[] fixtures = {"proton.json", "proton.zip", "lastpass.csv", "nordpass.csv", "dashlane.zip",
+            "twofas.2fas", "twofas-encrypted.2fas", "ente.txt", "ente-encrypted.json"};
+        for (String name : fixtures) {
+            try (InputStream input = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(name)) {
+                Files.copy(input, new File(documents, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            // Force-stop removes the prior conversion from RAM, avoiding duplicate-review interference.
+            device.executeShellCommand("am force-stop " + APP);
+            device.executeShellCommand("am start -W -n " + APP + "/.MainActivity");
+            find("打开备份文件|Open a backup");
+            sendFixture(name);
+            if (name.contains("encrypted")) {
+                unlock("wrong"); find(".*密码错误.*|.*Incorrect.*"); unlock("test-master-password");
+            }
+            selected(1);
+            target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+            File output = save("converted-" + name + ".json", false);
+            JSONArray items = new JSONObject(text(output)).getJSONArray("items");
+            assertEquals(name, 1, items.length());
+            JSONObject login = items.getJSONObject(0).getJSONObject("login");
+            if (name.startsWith("ente") || name.startsWith("twofas")) {
+                assertTrue(name, login.getString("totp").contains("algorithm=SHA256"));
+                assertTrue(name, login.getString("totp").contains("period=60"));
+                assertTrue(name, login.getString("totp").contains("digits=8"));
+                assertTrue(name, login.getString("totp").contains("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"));
+            } else {
+                assertEquals(name, PASSWORD, login.getString("password"));
+                assertEquals(name, " user ", login.getString("username"));
+            }
+        }
+    }
+
     private void clickSetting(String title) throws Exception {
         device.waitForIdle();
         for (UiObject2 label : device.findObjects(By.text(Pattern.compile(title)))) {

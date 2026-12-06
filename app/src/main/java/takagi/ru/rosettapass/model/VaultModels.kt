@@ -220,7 +220,7 @@ enum class FormatId(
         supportsInlinePasskey = true,
         supportsFolders = true,
         notesEn = "Password-encrypted KeePass 4 database with KeePassDX/XC Passkeys, TOTP & folder tree.",
-        notesZh = "标准 KDBX4 加密库，完整兼容 KeePassDX / KeePassXC 通行密钥、TOTP 与分组目录。"
+        notesZh = "标准 KDBX4 加密库，支持 KeePassDX / KeePassXC 字段约定中的通行密钥、TOTP 与分组目录；实际通行密钥登录需单独验证。"
     ),
     BITWARDEN_JSON_ENCRYPTED(
         displayNameEn = "Bitwarden Encrypted JSON",
@@ -368,8 +368,8 @@ enum class FormatId(
         supportsInlineTotp = true,
         supportsInlinePasskey = false,
         supportsFolders = false,
-        notesEn = "1Password import/export CSV (Title, Website, Username, Password, OTPAuth, Notes).",
-        notesZh = "1Password 兼容 CSV 格式（包含 OTPAuth 令牌列）。"
+        notesEn = "Column-mapped CSV (Title, Website, Username, Password, OTPAuth, Notes). Legacy 1Password CSV dialects differ; prefer 1PUX. Native account import is not verified.",
+        notesZh = "按列映射的 CSV（含 OTPAuth）；旧版 1Password CSV 存在不同转义规则，优先使用 1PUX。尚未验证原版账号导入。"
     ),
     PROTON_PASS_CSV(
         displayNameEn = "Proton Pass CSV",
@@ -388,6 +388,67 @@ enum class FormatId(
         notesEn = "Proton Pass CSV format (name, url, username, password, note, totp).",
         notesZh = "Proton Pass 兼容 CSV 格式（含 TOTP 令牌列）。"
     ),
+    PROTON_PASS_JSON(
+        "Proton Pass JSON / ZIP", "Proton Pass 原生 JSON / ZIP", "Proton JSON", "json",
+        "application/json", FormatCategory.STANDARD_FILE, true, false, false,
+        setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), true, false, true,
+        "Imports unencrypted native JSON or ZIP. Preserves vaults, extra fields and login TOTP; reports unsupported items, attachments and Passkeys. Encrypted PGP backups are not supported.",
+        "导入未加密的原生 JSON 或 ZIP，保留保管库、自定义字段、登录验证码；提示未支持类型、附件和通行密钥。暂不支持 PGP 加密备份。"
+    ),
+    LASTPASS_CSV(
+        "LastPass CSV", "LastPass 密码 CSV", "LastPass", "csv", "text/csv",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.LOGIN, ItemType.NOTE), true, false, true,
+        "Native CSV with folders, favorites, notes and TOTP. Structured secure notes remain notes; other custom fields and additional URLs need another format.",
+        "原生 CSV，保留文件夹、收藏、备注和 TOTP。结构化安全笔记按笔记保存；其他自定义字段与多网址请使用其他格式。"
+    ),
+    NORDPASS_CSV(
+        "NordPass CSV", "NordPass 密码 CSV", "NordPass", "csv", "text/csv",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), false, false, true,
+        "Passwords, secure notes, cards, folders, additional URLs and text/hidden custom fields. Identity records are skipped with a warning.",
+        "密码、笔记、银行卡、文件夹、多网址及文本/隐藏自定义字段；身份记录会跳过并提示。"
+    ),
+    DASHLANE_CSV(
+        "Dashlane CSV", "Dashlane 密码 CSV", "Dashlane", "csv", "text/csv",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), true, false, true,
+        "Imports credentials, secure notes or payments CSV. Exports credentials.csv containing logins only, including OTP URLs. Use native ZIP to import multiple categories.",
+        "导入密码、笔记或支付 CSV；导出仅包含登录记录的 credentials.csv（含 OTP 链接）。多分类导入可直接选择原生 ZIP。"
+    ),
+    DASHLANE_ZIP(
+        "Dashlane CSV ZIP", "Dashlane 原生 CSV ZIP", "Dashlane ZIP", "zip", "application/zip",
+        FormatCategory.STANDARD_FILE, true, false, false, setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), true, false, true,
+        "Imports credentials.csv, securenotes.csv and payment cards from payments.csv. Other categories and attachments are reported, not converted.",
+        "导入 credentials.csv、securenotes.csv 和 payments.csv 中的银行卡；其他分类与附件会提示未转换。"
+    ),
+    TWO_FAS_JSON(
+        "2FAS Backup", "2FAS 验证器备份", "2FAS", "2fas", "application/json",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.TOTP), true, false, true,
+        "2FAS schema 3/4 backups; exports schema 4 with TOTP/HOTP parameters and groups. Icons and notes are not exported.",
+        "2FAS 第 3/4 版原生备份；导出第 4 版，保留 TOTP/HOTP 参数和分组，不导出图标、备注。"
+    ),
+    TWO_FAS_ENCRYPTED(
+        "2FAS Encrypted Backup", "2FAS 加密备份", "2FAS ENC", "2fas", "application/json",
+        FormatCategory.ENCRYPTED_VAULT, true, true, true, setOf(ItemType.TOTP), true, false, true,
+        "Password-protected native 2FAS backup, PBKDF2-SHA256 and AES-GCM. Group names remain plaintext as in 2FAS.",
+        "2FAS 原生密码保护备份，使用 PBKDF2-SHA256 与 AES-GCM；与原生格式一致，分组名仍为明文。"
+    ),
+    ENTE_AUTH_TXT(
+        "Ente Auth Text Export", "Ente Auth 明文导出", "Ente Auth", "txt", "text/plain",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.TOTP), true, false, true,
+        "Ente Auth plaintext OTP links or items JSON, preserving tags, notes and favorites. Exports plaintext links.",
+        "Ente Auth 原生明文 OTP 列表或 items JSON，保留标签、备注和收藏，导出明文链接。"
+    ),
+    ENTE_AUTH_ENCRYPTED(
+        "Ente Auth Encrypted Backup", "Ente Auth 加密备份", "Ente ENC", "json", "application/json",
+        FormatCategory.ENCRYPTED_VAULT, true, false, false, setOf(ItemType.TOTP), true, false, true,
+        "Imports v1 Argon2id / secretstream backups up to 256 MiB KDF memory and 32 passes. Higher resource settings require plaintext export in Ente. Export using Ente text.",
+        "导入 v1 Argon2id / secretstream 加密备份，支持最高 256 MiB KDF 内存、32 轮运算；超限时请先在 Ente 导出明文。转回 Ente 使用明文导出。"
+    ),
+    BITWARDEN_AUTH_JSON(
+        "Bitwarden Authenticator JSON", "Bitwarden 验证器 JSON", "BW Auth JSON", "json", "application/json",
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.TOTP), true, false, false,
+        "Native Authenticator import: TOTP and Steam with favorites. HOTP, notes and folders are not supported by the target app. Also reads OTPs from password-manager JSON.",
+        "验证器原生导入格式：TOTP、Steam 和收藏；目标应用不支持 HOTP、备注和分组。也可提取密码管理器 JSON 中的验证码。"
+    ),
     BITWARDEN_AUTH_CSV(
         displayNameEn = "Bitwarden Authenticator CSV",
         displayNameZh = "Bitwarden 验证器 CSV",
@@ -402,8 +463,8 @@ enum class FormatId(
         supportsInlineTotp = true,
         supportsInlinePasskey = false,
         supportsFolders = true,
-        notesEn = "Bitwarden Authenticator 2FA export CSV.",
-        notesZh = "Bitwarden Authenticator 验证器专用 CSV。"
+        notesEn = "Reads native Authenticator CSV, including its unnamed trailing OTP columns. Exports password-manager-compatible OTP CSV for interchange. To import into Authenticator itself, choose JSON.",
+        notesZh = "读取验证器原生 CSV（含未命名的额外 OTP 列）；导出密码管理器兼容的 OTP CSV 用于中转。导回 Bitwarden 验证器请选择 JSON。"
     ),
     AEGIS_JSON(
         displayNameEn = "Aegis Authenticator JSON",

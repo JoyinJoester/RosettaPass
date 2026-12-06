@@ -84,23 +84,40 @@ object OtpFormatAdapters {
         }.toMap()
 
         val items = mutableListOf<VaultItem>()
+        val warnings = mutableListOf<String>()
         val entries = (dbObject["entries"] as? JsonArray).orEmpty()
-        for (el in entries) {
-            val entry = el as? JsonObject ?: continue
-            val typeStr = entry["type"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: "totp"
+        for ((index, el) in entries.withIndex()) {
+            val entry = el as? JsonObject
+            val typeStr = entry?.get("type")?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT)
+            if (entry == null || typeStr !in setOf("totp", "hotp", "steam", "yandex", "yaotp", "motp")) {
+                warnings += "Aegis record ${index + 1}: unsupported or missing OTP type; skipped"
+                continue
+            }
             val name = entry["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val issuer = entry["issuer"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val note = entry["note"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val favorite = entry["favorite"]?.jsonPrimitive?.booleanOrNull == true
             val folder = (entry["groups"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull?.let { groupNames[it] }.orEmpty()
-            val info = entry["info"]?.jsonObject ?: continue
-            val secret = info["secret"]?.jsonPrimitive?.contentOrNull?.let(KeePassTotpCodec::normalizeSecret) ?: continue
-            if (secret.isBlank()) continue
+            val info = entry["info"] as? JsonObject
+            val rawSecret = info?.get("secret")?.jsonPrimitive?.contentOrNull
+            val secret = if (typeStr == "motp") rawSecret else rawSecret?.let(KeePassTotpCodec::normalizeSecret)
+            if (info == null || secret.isNullOrBlank() || (typeStr != "motp" && !KeePassTotpCodec.isValidSecret(secret))) {
+                warnings += "Aegis record ${index + 1}: missing OTP secret; skipped"
+                continue
+            }
             val algo = info["algo"]?.jsonPrimitive?.contentOrNull?.uppercase(Locale.ROOT) ?: "SHA1"
             val digits = info["digits"]?.jsonPrimitive?.intOrNull ?: 6
             val period = info["period"]?.jsonPrimitive?.intOrNull ?: 30
             val counter = info["counter"]?.jsonPrimitive?.longOrNull ?: 0L
             val pin = info["pin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val malformedNumber = listOf("digits", "period", "counter").any {
+                info[it] != null && if (it == "counter") (info[it] as? JsonPrimitive)?.longOrNull == null
+                else (info[it] as? JsonPrimitive)?.intOrNull == null
+            }
+            if (malformedNumber || algo !in setOf("SHA1", "SHA256", "SHA512") || digits !in 1..10 || period <= 0 || counter < 0) {
+                warnings += "Aegis record ${index + 1}: invalid OTP parameters; skipped"
+                continue
+            }
             val otpType = when (typeStr) {
                 "hotp" -> OtpType.HOTP
                 "steam" -> OtpType.STEAM
@@ -128,7 +145,7 @@ object OtpFormatAdapters {
                 notes = note
             )
         }
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.AEGIS_JSON, items = items)
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.AEGIS_JSON, items = items, warnings = warnings)
     }
 
     fun exportAegis(items: List<VaultItem>): Pair<ByteArray, List<String>> {

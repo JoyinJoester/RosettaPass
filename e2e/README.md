@@ -33,6 +33,26 @@ RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后�
 - `duplicateReviewSurvivesRotationAndExportsChoice`：重复导入、旋转、全部跳过、保留两条，以及导出数量和密码一致性。
 - `googleQrImageImportAndAegisExport`：Google 验证器二维码分享导入、相同密钥的冲突确认、Aegis 导出与参数核对。
 - `browserCsvShareConvertAndPreserveFields`：Via、Firefox、Safari 密码 CSV 分享导入和独立接收端校验。
+- `expandedNativeBackupsImportAndConvertThroughReleaseUi`：9 个独立生成的原生文件经分享导入，
+  覆盖 Proton JSON/ZIP、LastPass、NordPass、Dashlane ZIP、2FAS 明文/加密、Ente 明文/加密；
+  错误密码重试、实际 SAF 保存，并独立核对密码或 OTP 参数。样本来自 `app/src/test/resources/native`，仅打入测试 APK。
+
+原版验证器恢复与验证码核对使用 `NativeAuthenticatorTest`，先用 `InteropCorpusTest` 生成文件，
+只在专用空白模拟器安装并初始化官方应用，再按原版入口恢复一次：
+
+| 原版应用 | 恢复文件与入口 |
+| --- | --- |
+| 2FAS 6.1.0 | Settings → 2FAS Backup → Import；选择 `TWO_FAS_ENCRYPTED.2fas`，密码 `test-master-password`，返回 Tokens |
+| Aegis 3.4.3 | 初始设置 Import Aegis vault；选择 `AEGIS_JSON.json`，完成向导 |
+| Ente Auth 4.4.27 | Use without backups → Import codes → Plain text；选择 `ENTE_AUTH_TXT.txt`，返回账号列表 |
+| Bitwarden Authenticator 2025.1.0 | Settings → Import → Bitwarden (.json)；选择 `BITWARDEN_AUTH_JSON.json`，返回 Verification codes |
+
+```powershell
+adb -s <isolated-serial> shell am instrument -w -r -e nativeAuth true -e class takagi.ru.rosettapass.e2e.NativeAuthenticatorTest takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+该测试独立计算 SHA256/8 位/60 秒验证码，与四个应用显示的当前值比较；不把准备阶段的手动导入
+声称为自动化覆盖。只读取上述测试环境中的合成账号，不能指向个人正在使用的验证器。
 
 可选原生恢复验收只在隔离模拟器中运行：
 

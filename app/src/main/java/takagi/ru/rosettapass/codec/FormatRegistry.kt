@@ -4,6 +4,7 @@ import takagi.ru.rosettapass.codec.bitwarden.BitwardenFormatAdapter
 import takagi.ru.rosettapass.codec.csv.CsvFormatAdapter
 import takagi.ru.rosettapass.codec.csv.BrowserCsvAdapter
 import takagi.ru.rosettapass.codec.csv.CsvText
+import takagi.ru.rosettapass.codec.csv.ManagerCsvAdapter
 import takagi.ru.rosettapass.codec.cxf.CxfCredentialCodec
 import takagi.ru.rosettapass.codec.keepass.KeePassFormatAdapter
 import takagi.ru.rosettapass.codec.monica.MonicaFormatAdapter
@@ -11,6 +12,10 @@ import takagi.ru.rosettapass.codec.monica.MonicaArchive
 import takagi.ru.rosettapass.codec.onepassword.OnePassword1PuxAdapter
 import takagi.ru.rosettapass.codec.otp.OtpFormatAdapters
 import takagi.ru.rosettapass.codec.otp.StratumDecryptor
+import takagi.ru.rosettapass.codec.otp.TwoFasAdapter
+import takagi.ru.rosettapass.codec.otp.EnteAuthAdapter
+import takagi.ru.rosettapass.codec.otp.BitwardenAuthenticatorAdapter
+import takagi.ru.rosettapass.codec.otp.EnteBackupCrypto
 import takagi.ru.rosettapass.codec.passkey.PasskeyPrivateKeySupport
 import takagi.ru.rosettapass.model.*
 import java.util.Locale
@@ -22,7 +27,11 @@ object FormatRegistry {
         if (KeePassFormatAdapter.looksLikeKdbx(bytes)) return FormatId.KEEPASS_KDBX
         MonicaFormatAdapter.detectFormat(bytes, fileName)?.let { return it }
         if (OnePassword1PuxAdapter.looksLike1Pux(bytes, fileName)) return FormatId.ONEPASSWORD_1PUX
-        require(!MonicaArchive.isZip(bytes)) { "无法识别 ZIP 备份格式，请选择 Monica 或 1Password 原生导出文件" }
+        NativeBackupAdapter.detect(bytes)?.let { return it }
+        require(!MonicaArchive.isZip(bytes)) { "无法识别 ZIP 备份格式 / Unrecognized ZIP backup" }
+        TwoFasAdapter.detect(bytes)?.let { return it }
+        if (EnteBackupCrypto.detect(bytes)) return FormatId.ENTE_AUTH_ENCRYPTED
+        if (EnteAuthAdapter.detect(bytes)) return FormatId.ENTE_AUTH_TXT
         if (stratumDecryptor.detectFileType(bytes) != StratumDecryptor.StratumFileType.NOT_STRATUM) {
             return FormatId.STRATUM_BACKUP
         }
@@ -46,12 +55,15 @@ object FormatRegistry {
             return FormatId.STRATUM_BACKUP
         }
         if (OtpFormatAdapters.looksLikeOtpUriText(text) && !lowerName.endsWith(".csv")) {
+            if (lowerName.contains("ente") || text.contains("codeDisplay=")) return FormatId.ENTE_AUTH_TXT
             return FormatId.OTP_URI_TXT
         }
         return CsvFormatAdapter.detectCsvFormat(CsvText.decode(bytes))
     }
 
     fun requiresPasswordToImport(bytes: ByteArray, format: FormatId): Boolean = when (format) {
+        FormatId.ENTE_AUTH_ENCRYPTED -> true
+        FormatId.TWO_FAS_JSON, FormatId.TWO_FAS_ENCRYPTED -> TwoFasAdapter.detect(bytes) == FormatId.TWO_FAS_ENCRYPTED
         FormatId.MONICA_ZIP_ENCRYPTED -> true
         FormatId.MONICA_ZIP, FormatId.MONICA_JSON, FormatId.MONICA_CSV -> MonicaFormatAdapter.isEncrypted(bytes)
         FormatId.KEEPASS_KDBX -> true
@@ -74,6 +86,16 @@ object FormatRegistry {
         val format = formatOverride ?: detectFormat(bytes, fileName)
         val label = fileName.ifBlank { format.displayNameEn }
         return when (format) {
+            FormatId.ENTE_AUTH_ENCRYPTED -> {
+                require(password != null) { "Ente backup password required" }
+                val plain = EnteBackupCrypto.decrypt(bytes, password)
+                try { EnteAuthAdapter.importBytes(plain, label).copy(sourceFormat = format) } finally { plain.fill(0) }
+            }
+            FormatId.BITWARDEN_AUTH_JSON -> BitwardenAuthenticatorAdapter.importBytes(bytes, label)
+            FormatId.PROTON_PASS_JSON, FormatId.DASHLANE_ZIP -> NativeBackupAdapter.importBytes(bytes, format, label)
+            FormatId.LASTPASS_CSV, FormatId.NORDPASS_CSV, FormatId.DASHLANE_CSV -> ManagerCsvAdapter.importCsv(CsvText.decode(bytes), format, label)
+            FormatId.TWO_FAS_JSON, FormatId.TWO_FAS_ENCRYPTED -> TwoFasAdapter.importBytes(bytes, password, label)
+            FormatId.ENTE_AUTH_TXT -> EnteAuthAdapter.importBytes(bytes, label)
             FormatId.MONICA_ZIP, FormatId.MONICA_ZIP_ENCRYPTED, FormatId.MONICA_JSON, FormatId.MONICA_CSV ->
                 MonicaFormatAdapter.importBytes(bytes, format, password, label)
             FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> {
@@ -115,6 +137,10 @@ object FormatRegistry {
         targetFormat: FormatId,
         password: String? = null
     ): Pair<ByteArray, List<String>> = when (targetFormat) {
+        FormatId.BITWARDEN_AUTH_JSON -> BitwardenAuthenticatorAdapter.exportBytes(items)
+        FormatId.LASTPASS_CSV, FormatId.NORDPASS_CSV, FormatId.DASHLANE_CSV -> ManagerCsvAdapter.exportCsv(items, targetFormat)
+        FormatId.TWO_FAS_JSON, FormatId.TWO_FAS_ENCRYPTED -> TwoFasAdapter.exportBytes(items, targetFormat == FormatId.TWO_FAS_ENCRYPTED, password)
+        FormatId.ENTE_AUTH_TXT -> EnteAuthAdapter.exportBytes(items)
         FormatId.MONICA_ZIP, FormatId.MONICA_ZIP_ENCRYPTED ->
             MonicaFormatAdapter.exportBytes(items, targetFormat == FormatId.MONICA_ZIP_ENCRYPTED, password)
         FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> {
@@ -167,9 +193,13 @@ object FormatRegistry {
 
         for (item in items) {
             val supported = when (target) {
+                FormatId.BITWARDEN_AUTH_JSON -> BitwardenAuthenticatorAdapter.canExport(item)
                 FormatId.MONICA_ZIP_ENCRYPTED -> true
                 FormatId.MONICA_ZIP -> item.type != ItemType.PASSKEY
                 FormatId.AEGIS_JSON, FormatId.OTP_URI_TXT, FormatId.BITWARDEN_AUTH_CSV -> item.totp != null
+                FormatId.TWO_FAS_JSON, FormatId.TWO_FAS_ENCRYPTED -> TwoFasAdapter.canExport(item)
+                FormatId.ENTE_AUTH_TXT -> EnteAuthAdapter.canExport(item)
+                FormatId.LASTPASS_CSV, FormatId.NORDPASS_CSV, FormatId.DASHLANE_CSV -> ManagerCsvAdapter.canExport(item, target)
                 FormatId.CHROME_CSV, FormatId.VIA_CSV, FormatId.FIREFOX_CSV, FormatId.SAFARI_CSV -> item.type == ItemType.LOGIN
                 FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> CxfCredentialCodec.hasExportableCredential(item)
                 FormatId.BITWARDEN_JSON, FormatId.BITWARDEN_JSON_ENCRYPTED -> {
@@ -187,6 +217,10 @@ object FormatRegistry {
         }
 
         if (target in BrowserCsvAdapter.formats) warnings += BrowserCsvAdapter.exportWarnings(items, target, isZh)
+        if (target in ManagerCsvAdapter.formats) warnings += ManagerCsvAdapter.warnings(items, target, isZh)
+        if (target.mimeType == "text/csv" && items.any { '\r' in it.password }) warnings += if (isZh)
+            "密码含 CR 换行：Bitwarden 等目标软件的 CSV 导入器可能将其改为 LF，导致密码变化。迁移到 Bitwarden 请优先使用 JSON；也可使用 KDBX。"
+        else "A password contains CR line breaks. CSV importers such as Bitwarden normalize them to LF and change the password. Prefer Bitwarden JSON or KDBX."
         if (target in setOf(FormatId.CXF_SYSTEM, FormatId.CXF_JSON)) {
             if (items.any { it.totp != null && it.totp.otpType != OtpType.TOTP })
                 warnings += if (isZh) "CXF 只写入标准 TOTP；HOTP、Steam 等令牌不会写入" else "CXF only writes standard TOTP; HOTP, Steam and other tokens are omitted"

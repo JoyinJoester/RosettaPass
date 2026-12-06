@@ -21,6 +21,9 @@ Firefox 的加密 logins.json 或 Chromium 的 Login Data 数据库。移动端�
 
 ## 数据完整性
 
+2026-12-06 实测：Bitwarden 官方 CSV 导入器会将密码内部 CRLF 改为 LF，即使文件本身保留原文。
+应用检测到密码含 CR 时会提示优先用 Bitwarden JSON 或 KDBX；详情见 [互通证据](format-coverage.md)。
+
 - UTF-8、UTF-8 BOM、带 BOM 的 UTF-16 LE/BE；逗号、分号和制表符分隔。
 - 兼容“名称、网址、账号/用户名、密码、备注”等中文表头。
 - 密码、用户名、网址和备注不 trim、不 URL 解码，保留逗号、引号、空格、
