@@ -1,0 +1,312 @@
+package takagi.ru.rosettapass.codec.keepass
+
+import app.keemobile.kotpass.cryptography.EncryptedValue
+import app.keemobile.kotpass.cryptography.format.BaseCiphers
+import app.keemobile.kotpass.cryptography.format.CipherProvider
+import app.keemobile.kotpass.cryptography.format.TwofishCipher
+import app.keemobile.kotpass.database.Credentials
+import app.keemobile.kotpass.database.KeePassDatabase
+import app.keemobile.kotpass.database.decode
+import app.keemobile.kotpass.database.encode
+import app.keemobile.kotpass.database.modifiers.modifyParentGroup
+import app.keemobile.kotpass.models.Entry
+import app.keemobile.kotpass.models.EntryFields
+import app.keemobile.kotpass.models.EntryValue
+import app.keemobile.kotpass.models.Group
+import app.keemobile.kotpass.models.Meta
+import takagi.ru.rosettapass.codec.passkey.CxfPasskeyMaterial
+import takagi.ru.rosettapass.codec.passkey.PasskeyCredentialIdCodec
+import takagi.ru.rosettapass.codec.passkey.PasskeyPrivateKeySupport
+import takagi.ru.rosettapass.codec.passkey.PasskeyRpIdNormalizer
+import takagi.ru.rosettapass.model.*
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.UUID
+
+object KeePassFormatAdapter {
+    private val KDBX_SIG_1 = byteArrayOf(0x03, 0xD9.toByte(), 0xA2.toByte(), 0x9A.toByte())
+    private val KDBX_SIG_2 = byteArrayOf(0x67, 0xFB.toByte(), 0x4B, 0xB5.toByte())
+    private val cipherProviders: List<CipherProvider> = BaseCiphers.entries + listOf(TwofishCipher)
+
+    private const val FIELD_PK_USERNAME = "KPEX_PASSKEY_USERNAME"
+    private const val FIELD_PK_PRIVATE_KEY = "KPEX_PASSKEY_PRIVATE_KEY_PEM"
+    private const val FIELD_PK_CREDENTIAL_ID = "KPEX_PASSKEY_CREDENTIAL_ID"
+    private const val FIELD_PK_USER_HANDLE = "KPEX_PASSKEY_USER_HANDLE"
+    private const val FIELD_PK_RP = "KPEX_PASSKEY_RELYING_PARTY"
+    private const val FIELD_PK_BE = "KPEX_PASSKEY_FLAG_BE"
+    private const val FIELD_PK_BS = "KPEX_PASSKEY_FLAG_BS"
+    private const val FIELD_PK_MARKER = "Passkey"
+
+    private val passkeyFieldNames = setOf(
+        FIELD_PK_USERNAME, FIELD_PK_PRIVATE_KEY, FIELD_PK_CREDENTIAL_ID,
+        FIELD_PK_USER_HANDLE, FIELD_PK_RP, FIELD_PK_BE, FIELD_PK_BS, FIELD_PK_MARKER
+    )
+    private val standardFieldNames = setOf("Title", "UserName", "Password", "URL", "Notes")
+
+    fun looksLikeKdbx(bytes: ByteArray): Boolean {
+        if (bytes.size < 8) return false
+        for (i in 0..3) if (bytes[i] != KDBX_SIG_1[i]) return false
+        for (i in 0..3) if (bytes[i + 4] != KDBX_SIG_2[i]) return false
+        return true
+    }
+
+    fun importKdbx(
+        bytes: ByteArray,
+        password: String?,
+        keyFileBytes: ByteArray?,
+        sourceLabel: String
+    ): VaultBundle {
+        val creds = buildCredentials(password, keyFileBytes)
+        val db = KeePassDatabase.decode(
+            ByteArrayInputStream(bytes),
+            creds,
+            contentParser = KeePassXmlContentParser,
+            cipherProviders = cipherProviders
+        )
+        val recycleBinUuid = db.content.meta.recycleBinUuid
+        val items = mutableListOf<VaultItem>()
+        val warnings = mutableListOf<String>()
+
+        fun walkGroup(group: Group, pathPrefix: String, isRoot: Boolean) {
+            if (!isRoot && group.uuid == recycleBinUuid) return
+            val currentPath = when {
+                isRoot -> ""
+                pathPrefix.isBlank() -> group.name
+                else -> "$pathPrefix/${group.name}"
+            }
+            for (entry in group.entries) {
+                parseEntry(entry, currentPath)?.let(items::add)
+            }
+            for (child in group.groups) {
+                walkGroup(child, currentPath, isRoot = false)
+            }
+        }
+
+        walkGroup(db.content.group, "", isRoot = true)
+        return VaultBundle(
+            sourceLabel = sourceLabel,
+            sourceFormat = FormatId.KEEPASS_KDBX,
+            items = items,
+            warnings = warnings
+        )
+    }
+
+    fun exportKdbx(items: List<VaultItem>, password: String): Pair<ByteArray, List<String>> {
+        require(password.isNotEmpty()) { "Password is required to create a KDBX4 database" }
+        val credentials = Credentials.from(EncryptedValue.fromString(password))
+        val warnings = mutableListOf<String>()
+        var skippedPasskeyExtensions = 0
+
+        val entriesByFolder = linkedMapOf<String, MutableList<Entry>>()
+        for (item in items) {
+            if (item.passkey?.blobs != null) {
+                skippedPasskeyExtensions++
+            }
+            val entry = buildEntry(item)
+            entriesByFolder.getOrPut(item.folder.trim()) { mutableListOf() }.add(entry)
+        }
+
+        val rootEntries = entriesByFolder[""].orEmpty()
+        val folderGroups = buildFolderTree(entriesByFolder.filterKeys { it.isNotEmpty() })
+
+        val database = KeePassDatabase.Ver4x.create(
+            rootName = "RosettaPass",
+            meta = Meta(generator = "RosettaPass", name = "RosettaPass Export"),
+            credentials = credentials
+        ).modifyParentGroup {
+            copy(entries = rootEntries, groups = folderGroups)
+        }
+
+        if (skippedPasskeyExtensions > 0) {
+            warnings += "KeePassDX passkey fields do not store FIDO2 PRF/largeBlob extensions ($skippedPasskeyExtensions passkey(s) exported without extensions)."
+        }
+
+        val output = ByteArrayOutputStream()
+        database.encode(output, contentParser = KeePassXmlContentParser, cipherProviders = cipherProviders)
+        return output.toByteArray() to warnings
+    }
+
+    private fun buildCredentials(password: String?, keyFileBytes: ByteArray?): Credentials {
+        val pwd = password?.takeIf { it.isNotEmpty() }
+        val key = keyFileBytes?.takeIf { it.isNotEmpty() }
+        return when {
+            pwd != null && key != null -> Credentials.from(EncryptedValue.fromString(pwd), key)
+            pwd != null -> Credentials.from(EncryptedValue.fromString(pwd))
+            key != null -> Credentials.from(key)
+            else -> throw IllegalArgumentException("Password or key file required to unlock KDBX")
+        }
+    }
+
+    private fun parseEntry(entry: Entry, folderPath: String): VaultItem? {
+        val map: Map<String, String> = entry.fields.entries.associate { (k, v) -> k to v.content }
+        fun get(name: String) = map[name].orEmpty()
+
+        val title = get("Title")
+        val username = get("UserName")
+        val password = get("Password")
+        val url = get("URL")
+        val notes = get("Notes")
+        val createdAt = entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis()
+        val modifiedAt = entry.times?.lastModificationTime?.toEpochMilli() ?: createdAt
+
+        val totp = KeePassTotpCodec.parseFields(::get, issuer = title, accountName = username)
+        val passkey = parseKeePassDxPasskey(::get, title)
+
+        val customFields = entry.fields.entries.mapNotNull { (k, v) ->
+            if (k in standardFieldNames || k in passkeyFieldNames || KeePassTotpCodec.isOtpField(k)) null
+            else CustomField(k, v.content, isHidden = v is EntryValue.Encrypted)
+        }
+
+        val urls = buildList {
+            if (url.isNotBlank()) add(url)
+            // Keep secondary URLs like KP2A_URL_1
+            customFields.filter { it.name.startsWith("KP2A_URL_", ignoreCase = true) && it.value.isNotBlank() }
+                .forEach { add(it.value) }
+        }.distinct()
+
+        val type = when {
+            username.isNotBlank() || password.isNotBlank() || urls.isNotEmpty() -> ItemType.LOGIN
+            passkey != null -> ItemType.PASSKEY
+            totp != null -> ItemType.TOTP
+            notes.isNotBlank() || customFields.isNotEmpty() -> ItemType.NOTE
+            title.isNotBlank() -> ItemType.NOTE
+            else -> return null
+        }
+
+        return VaultItem(
+            type = type,
+            title = title.ifBlank { passkey?.rpId ?: totp?.issuer?.ifBlank { totp.accountName } ?: url.ifBlank { "Untitled" } },
+            folder = folderPath,
+            urls = urls,
+            username = username.ifBlank { passkey?.username.orEmpty() },
+            password = password,
+            totp = totp,
+            passkey = passkey,
+            notes = notes,
+            customFields = customFields,
+            createdAt = createdAt,
+            modifiedAt = modifiedAt
+        )
+    }
+
+    private fun parseKeePassDxPasskey(getField: (String) -> String, title: String): PasskeyCredential? {
+        val username = getField(FIELD_PK_USERNAME).trim()
+        val privateKeyPem = getField(FIELD_PK_PRIVATE_KEY)
+        val rawCredId = getField(FIELD_PK_CREDENTIAL_ID).trim()
+        val userHandle = getField(FIELD_PK_USER_HANDLE).trim()
+        val rpRaw = getField(FIELD_PK_RP).trim()
+        if (privateKeyPem.isBlank() || rawCredId.isBlank() || rpRaw.isBlank()) return null
+
+        val pkcs8Url = PasskeyPrivateKeySupport.exportPkcs8Base64Url(privateKeyPem) ?: return null
+        val keyBytes = Base64.getUrlDecoder().decode(pkcs8Url)
+        val material = try { CxfPasskeyMaterial.decode(keyBytes) } finally { keyBytes.fill(0) } ?: return null
+        val rpId = PasskeyRpIdNormalizer.normalize(rpRaw) ?: rpRaw
+        val webAuthnId = PasskeyCredentialIdCodec.toWebAuthnId(rawCredId) ?: rawCredId
+
+        return PasskeyCredential(
+            credentialId = webAuthnId,
+            rpId = rpId,
+            rpName = title.removeSuffix(" [Passkey]").ifBlank { rpId },
+            username = username,
+            userDisplayName = username,
+            userHandle = userHandle,
+            privateKeyPkcs8Base64Url = pkcs8Url,
+            algorithm = material.algorithm,
+            cosePublicKey = material.cosePublicKey,
+            signCount = 0L,
+            backupEligible = parseBool(getField(FIELD_PK_BE)),
+            backupState = parseBool(getField(FIELD_PK_BS))
+        )
+    }
+
+    private fun buildEntry(item: VaultItem): Entry {
+        val fields = linkedMapOf<String, EntryValue>()
+        fields["Title"] = EntryValue.Plain(item.title.ifBlank { "Untitled" })
+        if (item.username.isNotEmpty()) fields["UserName"] = EntryValue.Plain(item.username)
+        if (item.password.isNotEmpty()) fields["Password"] = EntryValue.Encrypted(EncryptedValue.fromString(item.password))
+        item.urls.firstOrNull()?.takeIf { it.isNotBlank() }?.let { fields["URL"] = EntryValue.Plain(it) }
+        item.urls.drop(1).forEachIndexed { idx, extraUrl ->
+            if (extraUrl.isNotBlank()) fields["KP2A_URL_${idx + 1}"] = EntryValue.Plain(extraUrl)
+        }
+        if (item.notes.isNotEmpty()) fields["Notes"] = EntryValue.Plain(item.notes)
+
+        item.card?.let { card ->
+            if (card.cardholderName.isNotBlank()) fields["Cardholder Name"] = EntryValue.Plain(card.cardholderName)
+            if (card.brand.isNotBlank()) fields["Card Brand"] = EntryValue.Plain(card.brand)
+            if (card.number.isNotBlank()) fields["Card Number"] = EntryValue.Encrypted(EncryptedValue.fromString(card.number))
+            if (card.expMonth.isNotBlank() || card.expYear.isNotBlank()) {
+                fields["Card Expiry"] = EntryValue.Plain("${card.expMonth}/${card.expYear}".trim('/'))
+            }
+            if (card.code.isNotBlank()) fields["CVV"] = EntryValue.Encrypted(EncryptedValue.fromString(card.code))
+        }
+
+        item.totp?.let { otp ->
+            KeePassTotpCodec.toKeePassFields(otp, item.title).forEach { (k, v) ->
+                fields[k] = if (KeePassTotpCodec.isSecretField(k)) {
+                    EntryValue.Encrypted(EncryptedValue.fromString(v))
+                } else {
+                    EntryValue.Plain(v)
+                }
+            }
+        }
+
+        item.passkey?.let { pk ->
+            val pem = PasskeyPrivateKeySupport.exportPem(pk.privateKeyPkcs8Base64Url)
+            if (pem != null) {
+                val webId = PasskeyCredentialIdCodec.toWebAuthnId(pk.credentialId) ?: pk.credentialId
+                val rpId = PasskeyRpIdNormalizer.normalize(pk.rpId) ?: pk.rpId
+                fields[FIELD_PK_MARKER] = EntryValue.Plain("")
+                fields[FIELD_PK_USERNAME] = EntryValue.Plain(pk.username.ifBlank { pk.userDisplayName })
+                fields[FIELD_PK_PRIVATE_KEY] = EntryValue.Encrypted(EncryptedValue.fromString(pem))
+                fields[FIELD_PK_CREDENTIAL_ID] = EntryValue.Encrypted(EncryptedValue.fromString(webId))
+                fields[FIELD_PK_USER_HANDLE] = EntryValue.Encrypted(EncryptedValue.fromString(pk.userHandle))
+                fields[FIELD_PK_RP] = EntryValue.Plain(rpId)
+                fields[FIELD_PK_BE] = EntryValue.Plain((pk.backupEligible ?: true).toString())
+                fields[FIELD_PK_BS] = EntryValue.Plain((pk.backupState ?: true).toString())
+            }
+        }
+
+        item.customFields.forEach { cf ->
+            if (cf.name.isNotBlank() && cf.name !in fields) {
+                fields[cf.name] = if (cf.isHidden) {
+                    EntryValue.Encrypted(EncryptedValue.fromString(cf.value))
+                } else {
+                    EntryValue.Plain(cf.value)
+                }
+            }
+        }
+
+        return Entry(uuid = UUID.randomUUID(), fields = EntryFields(fields))
+    }
+
+    private class FolderNode(val name: String) {
+        val children = linkedMapOf<String, FolderNode>()
+        val entries = mutableListOf<Entry>()
+    }
+
+    private fun buildFolderTree(entriesByPath: Map<String, List<Entry>>): List<Group> {
+        val root = FolderNode("")
+        for ((rawPath, list) in entriesByPath) {
+            val segments = rawPath.split('/', '\\').map(String::trim).filter(String::isNotEmpty)
+            var current = root
+            for (seg in segments) {
+                current = current.children.getOrPut(seg) { FolderNode(seg) }
+            }
+            current.entries.addAll(list)
+        }
+        fun toGroup(node: FolderNode): Group = Group(
+            uuid = UUID.randomUUID(),
+            name = node.name,
+            entries = node.entries,
+            groups = node.children.values.map(::toGroup)
+        )
+        return root.children.values.map(::toGroup)
+    }
+
+    private fun parseBool(raw: String): Boolean? = when (raw.trim().lowercase()) {
+        "true", "1", "yes" -> true
+        "false", "0", "no" -> false
+        else -> null
+    }
+}

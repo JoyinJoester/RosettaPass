@@ -1,0 +1,12 @@
+* text=auto
+
+/gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+
+# CSV fixtures deliberately contain CRLF inside credential fields.
+*.csv -text -whitespace
+*.png binary
+*.jpg binary
+*.webp binary
+*.jar binary

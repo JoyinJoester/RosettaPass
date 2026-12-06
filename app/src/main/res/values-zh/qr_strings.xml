@@ -1,0 +1,29 @@
+<resources>
+    <string name="qr_import">导入验证器二维码</string>
+    <string name="qr_hint">Google 验证器：转移账号 → 导出账号，请扫描该批次的全部二维码。也支持普通 otpauth:// 二维码。</string>
+    <string name="qr_scan">扫描二维码</string>
+    <string name="qr_images">选择二维码图片</string>
+    <string name="qr_uri">OTP 链接</string>
+    <string name="qr_parse">识别链接</string>
+    <string name="qr_review">已识别 %1$d 个账号</string>
+    <string name="qr_missing">还缺 %1$d 张二维码，请继续扫描或选择该批次剩余的二维码后再导入。</string>
+    <string name="qr_confirm">加入转换列表</string>
+    <string name="qr_close">关闭</string>
+    <string name="qr_clear">清除已扫描内容</string>
+    <string name="qr_invalid">这不是有效的验证器二维码或 OTP 链接。</string>
+    <string name="qr_unsupported">二维码包含尚不支持的 OTP 类型、算法、位数或迁移版本。</string>
+    <string name="qr_too_large">账号数量过多，或二维码内容过大。</string>
+    <string name="qr_incomplete">迁移批次尚未收齐，请导入该批次的全部二维码。</string>
+    <string name="qr_conflict">此二维码与已扫描的分片内容冲突，请清除已扫描内容后重新导出。</string>
+    <string name="qr_not_found">未识别到二维码，请选择清晰、完整的二维码图片。</string>
+    <string name="qr_image_error">无法读取图片，请选择不超过 16 MB 的 PNG 或 JPEG 图片。</string>
+    <string name="qr_camera_error">相机暂不可用，可以改用二维码图片导入。</string>
+    <string name="qr_permission">扫描需要相机权限；选择图片和粘贴链接无需相机权限。</string>
+    <string name="qr_grant">允许使用相机</string>
+    <string name="qr_app_settings">打开应用权限设置</string>
+    <string name="qr_scan_hint">将验证器二维码完整放入相机预览区域。</string>
+    <string name="qr_loading">正在识别二维码…</string>
+    <string name="qr_added">已加入 %1$d 个验证器账号。</string>
+    <string name="qr_source">验证器二维码</string>
+    <string name="qr_memory_hint">扫描结果仅保存在内存中，关闭此页面会丢弃尚未加入转换列表的内容。</string>
+</resources>

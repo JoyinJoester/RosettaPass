@@ -1,0 +1,4 @@
+name,url,username,password,note
+example.invalid,"https://example.invalid/a,b?q=a%2Bb", synthetic-user ," 	synthetic,""password""
+line2 "," note
+end "

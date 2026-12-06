@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RosettaPass</string>
+    <string name="import_empty">未找到可导入的凭证，已保留当前暂存数据。</string>
+
+    <!-- Navigation -->
+    <string name="nav_convert">转换</string>
+    <string name="nav_formats">格式</string>
+
+    <!-- Theme -->
+    <string name="theme_dynamic_on">动态取色已开</string>
+    <string name="theme_dynamic_off">默认配色</string>
+
+    <!-- Steps -->
+    <string name="step_source">导入来源</string>
+    <string name="step_inspect">选择数据</string>
+    <string name="step_target">转换为</string>
+
+    <!-- Source actions -->
+    <string name="action_cxf_import">从其他应用接收</string>
+    <string name="action_cxf_import_sub">从支持系统传输的密码管理器导入</string>
+    <string name="action_pick_file">打开备份文件</string>
+    <string name="action_pick_file_sub">选择设备上的密码库或导出文件</string>
+    <string name="action_append_source">追加合并</string>
+    <string name="action_clear_staging">清空内存</string>
+    <string name="auto_detect_format">自动识别</string>
+
+    <!-- Counts & Types -->
+    <string name="type_all">全部</string>
+    <string name="type_login">密码登录</string>
+    <string name="type_passkey">通行密钥</string>
+    <string name="type_totp">动态令牌</string>
+    <string name="type_note">安全笔记</string>
+    <string name="type_card">银行卡</string>
+    <string name="selected_summary">已选 %1$d / 共 %2$d 项</string>
+    <string name="action_inspect_items">查看并勾选</string>
+    <string name="action_select_all">全选</string>
+    <string name="action_deselect_all">全不选</string>
+    <string name="search_items_hint">搜索标题、用户名、网址、RP ID…</string>
+
+    <!-- Target & Export -->
+    <string name="action_export_file">转换并保存</string>
+    <string name="action_share_file">分享</string>
+    <string name="action_cxf_ready_title">CXF 导出源已就绪</string>
+    <string name="action_cxf_ready_desc">RosettaPass 已注册为系统 CXF 凭证导出源。现在请打开目标密码管理器，选择「从其他应用导入 (CXF)」，选中 RosettaPass 即可直接接收已选的 %1$d 条凭证。</string>
+    <string name="action_cxf_reregister">刷新 CXF 系统注册</string>
+    <string name="compat_will_export">已准备好转换 %1$d 项</string>
+    <string name="compat_warnings_title">格式兼容性提示</string>
+    <string name="export_success_title">转换导出完成</string>
+    <string name="export_success_message">已将 %1$d 条记录导出为 %2$s。</string>
+    <string name="wipe_success">已从内存中彻底清除暂存凭证</string>
+
+    <!-- Password dialog -->
+    <string name="dialog_unlock_title">解密 %1$s</string>
+    <string name="dialog_encrypt_title">设置 %1$s 加密密码</string>
+    <string name="password_label">密码</string>
+    <string name="confirm_password_label">确认密码</string>
+    <string name="password_mismatch">两次输入的密码不一致</string>
+    <string name="password_empty">请输入密码</string>
+    <string name="kdbx_keyfile_optional">可选 KeePass 密钥文件</string>
+    <string name="kdbx_keyfile_pick">选择密钥文件</string>
+    <string name="kdbx_keyfile_clear">移除密钥文件</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">继续</string>
+
+    <!-- CXF Provider / Errors -->
+    <string name="exchange_source">已暂存的转换凭证</string>
+    <string name="exchange_export_title">通过 CXF 发送凭证</string>
+    <string name="exchange_export_request">%1$s 正在请求接收凭证</string>
+    <string name="exchange_export_help">确认后将把暂存的凭证以标准 CXF 1.0 格式直接传递给该应用。全程不落盘保存。</string>
+    <string name="exchange_export_empty">RosettaPass 内存中暂无待发送的凭证。你可以直接在这里打开一个本地文件，或先在 RosettaPass 主界面导入。</string>
+    <string name="exchange_export_confirm">发送 %1$d 条凭证</string>
+    <string name="exchange_export_load_file">现场选择文件转换</string>
+    <string name="exchange_unavailable">当前设备暂不支持系统凭证交换服务 (Google Play Services)。</string>
+    <string name="exchange_no_sources">设备上暂无其他支持 CXF 导出的密码管理器。</string>
+    <string name="exchange_invalid_data">收到的 CXF 数据格式无效或不受支持。</string>
+    <string name="exchange_unverified_app">无法验证调用应用的签名身份。</string>
+    <string name="exchange_system_error">Android 凭证交换服务返回系统错误。</string>
+    <string name="exchange_failed">CXF 凭证交换失败。</string>
+
+    <!-- Guide screen -->
+    <string name="formats_title">支持的格式</string>
+    <string name="formats_subtitle">查找格式，了解可以保留哪些数据</string>
+    <string name="cxf_guide_title">如何在应用之间传输</string>
+    <string name="cxf_guide_body">1. CXF → 任意文件：从支持 CXF 的密码管理器（如 1Password、Bitwarden、Proton Pass、Monica、KeePassDX 等）导入 RosettaPass，再转换为 1PUX、KDBX、Bitwarden JSON、Chrome CSV 或 Aegis。\n\n2. 任意文件 → CXF：先在 RosettaPass 导入 1Password .1pux、Chrome CSV、KeePass KDBX 或 Bitwarden JSON，然后打开目标密码管理器选择「从其他应用导入 (CXF)」并选中 RosettaPass，免去目标软件不支持该文件格式的烦恼！</string>
+    <string name="home_title">密码格式转换</string>
+    <string name="reveal_secret">显示凭证</string>
+    <string name="clear_search">清空搜索</string>
+    <string name="folders_label">分组</string>
+    <string name="search_formats">搜索应用或格式</string>
+    <string name="import_notes">导入提示</string>
+    <string name="conversion_subtitle">选择需要的数据，再决定保存为什么格式。</string>
+    <string name="hide_secret">隐藏凭证</string>
+    <string name="import_format">文件格式</string>
+    <string name="conversion_title">准备转换</string>
+    <string name="supports_export">可导出</string>
+    <string name="quick_import">从常用备份导入</string>
+    <string name="choose_output_format">选择导出格式</string>
+    <string name="change_output_format">点击切换导出格式</string>
+    <string name="cxf_not_ready">等待系统传输服务</string>
+    <string name="auto_detect_hint">根据文件内容识别，适用于大多数备份</string>
+    <string name="local_processing_hint">在设备上完成转换，无需联网。离开前可随时清空暂存数据。</string>
+    <string name="home_subtitle">把你的数据，带到喜欢的密码管理器。</string>
+    <string name="export_notes">导出提示</string>
+    <string name="choose_import_format">选择导入格式</string>
+    <string name="no_formats_found">没有找到匹配的格式，请换个关键词。</string>
+    <string name="supports_import">可导入</string>
+    <string name="no_items_found">没有匹配的数据</string>
+
+    <!-- Appearance preferences -->
+    <string name="nav_settings">设置</string>
+    <string name="settings_title">外观设置</string>
+    <string name="mode_system">跟随系统</string>
+    <string name="mode_light">白天</string>
+    <string name="mode_dark">夜间</string>
+    <string name="palette_hint">再次点按已选配色，即可微调。</string>
+    <string name="restore_appearance">恢复默认外观</string>
+    <string name="restore_appearance_description">恢复默认主题、配色、微调和界面缩放，保留暂存凭证。</string>
+    <string name="restore_action">恢复</string>
+    <string name="theme">外观</string>
+    <string name="appearance_sheet_description">选择应用外观，并设置是否启用 Amoled 模式。</string>
+    <string name="oled_pure_black_dark_mode_hint">仅在应用处于深色模式时生效。</string>
+    <string name="oled_pure_black">Amoled 模式</string>
+    <string name="oled_pure_black_description">深色模式下保留纯黑背景，用深灰色区分卡片。</string>
+    <string name="color_scheme">配色方案</string>
+    <string name="palette_classic">经典</string>
+    <string name="back">返回</string>
+    <string name="close">关闭</string>
+    <string name="apply_custom_colors">应用自定义颜色</string>
+    <string name="black_mamba_scheme">黑曼巴</string>
+    <string name="catppuccin_frappe_scheme">Catppuccin Frappé</string>
+    <string name="catppuccin_latte_scheme">Catppuccin Latte</string>
+    <string name="catppuccin_macchiato_scheme">Catppuccin Macchiato</string>
+    <string name="catppuccin_mocha_scheme">Catppuccin Mocha</string>
+    <string name="color_scheme_custom">自定义</string>
+    <string name="custom_color_hex_label">16进制颜色</string>
+    <string name="custom_color_hue">色相</string>
+    <string name="custom_color_invalid_hex">格式错误，请使用 #RRGGBB</string>
+    <string name="custom_color_presets">Monica 预置配色</string>
+    <string name="custom_color_quick_swatches">快捷色板</string>
+    <string name="custom_color_saturation">饱和度</string>
+    <string name="custom_color_scheme">自定义颜色</string>
+    <string name="custom_color_scheme_description">为应用主题设置三种种子色</string>
+    <string name="custom_color_scheme_generated_hint">系统会根据种子色自动生成完整的 Material 3 角色色（表面、容器、描边、前景色等）。</string>
+    <string name="custom_color_value">亮度</string>
+    <string name="custom_preview_button">按钮</string>
+    <string name="custom_preview_chip">标签</string>
+    <string name="custom_preview_mini_title">Monica 预览</string>
+    <string name="custom_preview_mode_dark">预览模式：深色</string>
+    <string name="custom_preview_mode_light">预览模式：浅色</string>
+    <string name="custom_preview_primary_container">主色容器</string>
+    <string name="custom_preview_surface_outline">表面 / 描边</string>
+    <string name="default_color_scheme">默认</string>
+    <string name="forest_green_scheme">森林绿</string>
+    <string name="grey_style_scheme">小黑紫</string>
+    <string name="haystacks_scheme">莫奈：干草堆</string>
+    <string name="impression_sunrise_scheme">莫奈：日出·印象</string>
+    <string name="interface_scale_current">%1$d%% · %2$d DPI</string>
+    <string name="interface_scale_description">调整 RosettaPass 内的界面大小，系统和键盘缩放保持不变。</string>
+    <string name="interface_scale_reset">恢复默认</string>
+    <string name="interface_scale_title">界面缩放</string>
+    <string name="japanese_bridge_scheme">莫奈：日本桥</string>
+    <string name="live_preview">实时预览</string>
+    <string name="neutral_color">中性色</string>
+    <string name="neutral_variant_color">中性变体色</string>
+    <string name="ocean_blue_scheme">海洋蓝</string>
+    <string name="palette_adjust">微调配色</string>
+    <string name="palette_contrast">对比度</string>
+    <string name="palette_invert">反转色相</string>
+    <string name="palette_monet">莫奈</string>
+    <string name="palette_mono">单色</string>
+    <string name="palette_original">原色</string>
+    <string name="palette_soft">柔和</string>
+    <string name="palette_style">调色板风格</string>
+    <string name="palette_vivid">鲜明</string>
+    <string name="parliament_fog_scheme">莫奈：议会大厦·雾</string>
+    <string name="password_card_preview_title">实时预览</string>
+    <string name="primary_color">主要颜色</string>
+    <string name="reset_custom_colors">重置</string>
+    <string name="rouen_cathedral_scheme">莫奈：鲁昂大教堂</string>
+    <string name="save">保存</string>
+    <string name="secondary_color">次要颜色</string>
+    <string name="seed_colors">种子颜色</string>
+    <string name="select_color">选择颜色</string>
+    <string name="sunset_orange_scheme">日落橙</string>
+    <string name="tech_purple_scheme">科技紫</string>
+    <string name="tertiary_color">第三颜色</string>
+    <string name="water_lilies_scheme">莫奈：睡莲</string>
+</resources>

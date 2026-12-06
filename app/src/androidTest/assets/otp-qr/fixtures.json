@@ -1,0 +1,8 @@
+{
+  "standard": "otpauth://totp/Example:alice%2Btest%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA256&digits=8&period=60",
+  "migration": "otpauth-migration://offline?data=CkIKFDEyMzQ1Njc4OTAxMjM0NTY3ODkwEhlFeGFtcGxlOmFsaWNlQGV4YW1wbGUuY29tGgdFeGFtcGxlIAEoATACOAAKPQoUMTIzNDU2Nzg5MDEyMzQ1Njc4OTASFEV4YW1wbGU65rWL6K%2BV55So5oi3GgdFeGFtcGxlIAMoAjACOAAKOwoUMTIzNDU2Nzg5MDEyMzQ1Njc4OTASD0V4YW1wbGU6Y291bnRlchoHRXhhbXBsZSACKAIwATiVmu86EAEYASAAKIX%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwE%3D",
+  "part0": "otpauth-migration://offline?data=CjYKFDEyMzQ1Njc4OTAxMjM0NTY3ODkwEg1FeGFtcGxlOmZpcnN0GgdFeGFtcGxlIAEoATACOAAQARgCIAAohf%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FAQ%3D%3D",
+  "part1": "otpauth-migration://offline?data=CjcKFDEyMzQ1Njc4OTAxMjM0NTY3ODkwEg5FeGFtcGxlOnNlY29uZBoHRXhhbXBsZSABKAEwAjgAEAEYAiABKIX%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwE%3D",
+  "conflict": "otpauth-migration://offline?data=CjoKFDEyMzQ1Njc4OTAxMjM0NTY3ODkwEhFFeGFtcGxlOmRpZmZlcmVudBoHRXhhbXBsZSABKAEwAjgAEAEYAiAAKIX%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwE%3D",
+  "unsupported": "otpauth-migration://offline?data=CjQKFDEyMzQ1Njc4OTAxMjM0NTY3ODkwEgtFeGFtcGxlOm1kNRoHRXhhbXBsZSAEKAEwAjgAEAEYASAAKIX%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwE%3D"
+}

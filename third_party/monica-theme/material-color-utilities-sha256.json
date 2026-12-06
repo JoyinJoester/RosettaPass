@@ -1,0 +1,22 @@
+{
+  "source": "com.google.android.material:material:1.11.0:sources",
+  "sha256": "906da21c5ae4d970957d6537cadb869c382f052aa8306ed1d852ef5733e4dda1",
+  "classes": {
+    "Cam16.java": "4007897049978426502fe04fef3611fb9006c2ba4364b900f59dfd0b725702dd",
+    "ColorUtils.java": "2f88a72b30599f70f6160b0a65402ce29ac2ac5db87b2a3fe744dd0eb998b4e7",
+    "Contrast.java": "c33abac84786d6775b3929a0345c745ebb3a94cbeccc364e378af444709f415a",
+    "ContrastCurve.java": "20cbbf392c6c0c33379b036c3d6d305b0428fb15142d876264c047cfe166c701",
+    "DislikeAnalyzer.java": "96ea640f98a9636eacc9912af7e10d7a0cc495cb694eb0fd9b8e7bdf86d6aa7c",
+    "DynamicColor.java": "de39c4752a7649a304b238a3de7cba957065fbe63bee9012cc7f4c7777c6f6b1",
+    "DynamicScheme.java": "1f4c996a96a37f5ef1a9c3548fbe5bcaf641df06704748eae191c8292481993b",
+    "Hct.java": "df145beb59a6df84fdc787a48b706f371dfd7efd6313ee89b5f6a5f50b5097a1",
+    "HctSolver.java": "8ac1d9817066df20d854afec126a33446d1e254e7e265accb5357c29f385adcc",
+    "MaterialDynamicColors.java": "0855e1f6a2f2b1741150059e042a12d131c6b4fccec98d3f131f61221c93a5ac",
+    "MathUtils.java": "e2e42acd52d0b79422e05e9b8a12587e11b4ec2db91e75f05b5647066e4d7cf3",
+    "TonalPalette.java": "0c311b0e1e38a3b20b43ec3e424d7eadb0e3271f83c3157bbe99fbe303af7346",
+    "ToneDeltaPair.java": "6ad6a657926f05fc490579928b762dd04869e6cd980a99ece230c94f5cbb3ee1",
+    "TonePolarity.java": "c5c0369f04777e0eb03d9f2bd86f90c6a8a2809271e09d867f34e96cddc74fc4",
+    "Variant.java": "d0b2f5f13a843002f69d427e914953ac827aca5a39b6b313c0ad4ba09eacc5da",
+    "ViewingConditions.java": "aca602f1f7ae5fb18e4069eaef6c2febfd46d6f4f96e63045cd500d2555ecac5"
+  }
+}

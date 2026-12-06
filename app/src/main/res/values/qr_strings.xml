@@ -1,0 +1,29 @@
+<resources>
+    <string name="qr_import">Import authenticator QR codes</string>
+    <string name="qr_hint">Google Authenticator: Transfer accounts → Export accounts. Scan every QR code in the batch. Standard otpauth:// codes are also supported.</string>
+    <string name="qr_scan">Scan a QR code</string>
+    <string name="qr_images">Choose QR images</string>
+    <string name="qr_uri">OTP link</string>
+    <string name="qr_parse">Read link</string>
+    <string name="qr_review">Recognized %1$d account(s)</string>
+    <string name="qr_missing">Still missing %1$d QR code(s). Scan or select the remaining codes before importing.</string>
+    <string name="qr_confirm">Add to conversion list</string>
+    <string name="qr_close">Close</string>
+    <string name="qr_clear">Clear scanned codes</string>
+    <string name="qr_invalid">This is not a valid authenticator QR code or OTP link.</string>
+    <string name="qr_unsupported">This QR code contains an unsupported OTP type, algorithm, digit count or migration version.</string>
+    <string name="qr_too_large">Too many accounts or the QR input is too large.</string>
+    <string name="qr_incomplete">This migration batch is incomplete. Import every QR code in the batch.</string>
+    <string name="qr_conflict">This code conflicts with a previously scanned part. Clear the scanned codes and retry the export.</string>
+    <string name="qr_not_found">No QR code found. Choose a clear, uncropped image.</string>
+    <string name="qr_image_error">Cannot read this image. Choose a PNG or JPEG image up to 16 MB.</string>
+    <string name="qr_camera_error">Camera unavailable. You can choose a QR image instead.</string>
+    <string name="qr_permission">Camera access is needed for scanning. Choosing an image or pasting a link does not need camera access.</string>
+    <string name="qr_grant">Allow camera access</string>
+    <string name="qr_app_settings">Open app permissions</string>
+    <string name="qr_scan_hint">Align the authenticator QR code inside the camera preview.</string>
+    <string name="qr_loading">Reading QR codes…</string>
+    <string name="qr_added">Added %1$d authenticator account(s).</string>
+    <string name="qr_source">Authenticator QR codes</string>
+    <string name="qr_memory_hint">Scanned accounts stay in memory. Closing this page discards scans that have not been added.</string>
+</resources>

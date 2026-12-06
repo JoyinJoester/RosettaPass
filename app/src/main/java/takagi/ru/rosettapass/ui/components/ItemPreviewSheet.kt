@@ -1,0 +1,295 @@
+package takagi.ru.rosettapass.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import takagi.ru.rosettapass.ui.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import takagi.ru.rosettapass.R
+import takagi.ru.rosettapass.model.ItemType
+import takagi.ru.rosettapass.model.VaultItem
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ItemInspectorSheet(
+    items: List<VaultItem>,
+    selectedIds: Set<String>,
+    activeTypeFilter: ItemType?,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onTypeFilterChange: (ItemType?) -> Unit,
+    onToggleItem: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onDeselectAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val filtered = remember(items, activeTypeFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        items.filter { item ->
+            val typeOk = when (activeTypeFilter) {
+                null -> true
+                ItemType.PASSKEY -> item.type == ItemType.PASSKEY || item.passkey != null
+                ItemType.TOTP -> item.type == ItemType.TOTP || item.totp != null
+                else -> item.type == activeTypeFilter
+            }
+            val queryOk = q.isEmpty() ||
+                item.title.lowercase().contains(q) ||
+                item.username.lowercase().contains(q) ||
+                item.folder.lowercase().contains(q) ||
+                item.urls.any { it.lowercase().contains(q) } ||
+                (item.passkey?.rpId?.lowercase()?.contains(q) == true)
+            typeOk && queryOk
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f)
+                .padding(horizontal = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column {
+                    Text(
+                        text = stringResource(R.string.action_inspect_items),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.selected_summary, selectedIds.size, items.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onSelectAll) { Text(stringResource(R.string.action_select_all)) }
+                    TextButton(onClick = onDeselectAll) { Text(stringResource(R.string.action_deselect_all)) }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text(stringResource(R.string.search_items_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_search))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = activeTypeFilter == null,
+                        onClick = { onTypeFilterChange(null) },
+                        label = { Text("${stringResource(R.string.type_all)} (${items.size})") }
+                    )
+                }
+                val filterChips = listOf(
+                    ItemType.LOGIN to R.string.type_login,
+                    ItemType.PASSKEY to R.string.type_passkey,
+                    ItemType.TOTP to R.string.type_totp,
+                    ItemType.NOTE to R.string.type_note,
+                    ItemType.CARD to R.string.type_card
+                )
+                items(filterChips) { (type, labelRes) ->
+                    val count = when (type) {
+                        ItemType.PASSKEY -> items.count { it.type == ItemType.PASSKEY || it.passkey != null }
+                        ItemType.TOTP -> items.count { it.type == ItemType.TOTP || it.totp != null }
+                        else -> items.count { it.type == type }
+                    }
+                    if (count > 0) {
+                        FilterChip(
+                            selected = activeTypeFilter == type,
+                            onClick = { onTypeFilterChange(if (activeTypeFilter == type) null else type) },
+                            leadingIcon = { Icon(type.icon(), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("${stringResource(labelRes)} ($count)") }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (filtered.isEmpty()) item {
+                    Text(stringResource(R.string.no_items_found), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(filtered, key = { it.id }) { item ->
+                    InspectableVaultRow(
+                        item = item,
+                        selected = item.id in selectedIds,
+                        onToggle = { onToggleItem(item.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectableVaultRow(
+    item: VaultItem,
+    selected: Boolean,
+    onToggle: () -> Unit
+) {
+    var revealed by remember(item.id) { mutableStateOf(false) }
+
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+        },
+        tonalElevation = if (selected) 2.dp else 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+            Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        item.type.icon(),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (item.folder.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = item.folder,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                val subline = buildString {
+                    if (item.username.isNotBlank()) append(item.username)
+                    val host = item.passkey?.rpId ?: item.urls.firstOrNull()
+                    if (!host.isNullOrBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(host)
+                    }
+                }
+                if (subline.isNotBlank()) {
+                    Text(
+                        text = subline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (item.password.isNotEmpty()) {
+                        MiniTag(if (revealed) item.password else "••••••••", mono = true)
+                    }
+                    if (item.passkey != null) {
+                        MiniTag("Passkey · ${algoLabel(item.passkey.algorithm)}")
+                    }
+                    if (item.totp != null) {
+                        MiniTag(if (revealed) "OTP: ${item.totp.secret}" else "2FA · ${item.totp.otpType.name}")
+                    }
+                    if (item.card != null && item.card.number.isNotBlank()) {
+                        val last4 = item.card.number.takeLast(4)
+                        MiniTag(if (revealed) item.card.number else "•••• $last4", mono = true)
+                    }
+                }
+            }
+
+            if (item.password.isNotEmpty() || item.totp != null || item.card != null) {
+                IconButton(onClick = { revealed = !revealed }) {
+                    Icon(
+                        if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = stringResource(if (revealed) R.string.hide_secret else R.string.reveal_secret),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniTag(text: String, mono: Boolean = false) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.SansSerif
+            ),
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+private fun algoLabel(coseAlg: Int): String = when (coseAlg) {
+    -7 -> "ES256"
+    -257 -> "RS256"
+    -37 -> "PS256"
+    -8 -> "EdDSA"
+    else -> "COSE($coseAlg)"
+}

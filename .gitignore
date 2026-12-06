@@ -1,0 +1,29 @@
+*.iml
+.gradle
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+
+# Local signing material and generated application packages.
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.apk
+*.aab
+*.apks
+*.idsig
+
+# Local tool environments and caches.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
