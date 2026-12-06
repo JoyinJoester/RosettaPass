@@ -8,6 +8,7 @@ object CsvRecords {
         val record = StringBuilder()
         var inQuotes = false
         while (true) {
+            if (record.length % 4096 == 0) takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
             val next = reader.read()
             if (next == -1) {
                 require(!inQuotes) { "CSV contains an unterminated quoted field" }
@@ -34,6 +35,7 @@ object CsvRecords {
         var closedQuote = false
         var index = 0
         while (index < record.length) {
+            if (index % 4096 == 0) takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
             when (val ch = record[index]) {
                 '"' -> {
                     if (inQuotes && index + 1 < record.length && record[index + 1] == '"') {

@@ -32,8 +32,12 @@ object StagingRepository {
     val state: StateFlow<StagingState> = _state.asStateFlow()
 
     fun replaceWith(bundle: VaultBundle) {
-        val uniqueItems = mutableListOf<VaultItem>()
-        bundle.items.forEach { uniqueItems += ImportMerge.unique(it, uniqueItems) }
+        val usedIds = hashSetOf<String>()
+        val uniqueItems = bundle.items.map { item ->
+            var candidate = item
+            while (!usedIds.add(candidate.id)) candidate = candidate.copy(id = java.util.UUID.randomUUID().toString())
+            candidate
+        }
         _state.value = StagingState(
             sources = listOf(SourceMeta(bundle.sourceLabel, bundle.sourceFormat, bundle.items.size)),
             items = uniqueItems,
@@ -49,9 +53,13 @@ object StagingRepository {
     }
 
     fun applyMerge(plan: ImportMergePlan, choices: Map<Int, MergeChoice>) {
+        applyResolvedMerge(plan, choices, ImportMerge.resolve(plan, choices))
+    }
+
+    /** Resolution happens off the UI thread; commit still checks the exact baseline on the UI thread. */
+    fun applyResolvedMerge(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, merged: List<VaultItem>) {
         val current = _state.value
         require(current.items == plan.baseline) { "暂存数据已变化，请重新导入 / Staging changed" }
-        val merged = ImportMerge.resolve(plan, choices)
         val oldById = (if (plan.replaceAll) emptyList() else current.items).associateBy { it.id }
         val changedIds = merged.filter { oldById[it.id] != it }.map { it.id }
         _state.value = StagingState(

@@ -24,6 +24,7 @@ public class ReleaseWorkflowTest {
     private static final String PASSWORD="  synthetic,\"secret\"\r\nline2  ";
     @Before public void setup() throws Exception {
         device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        device.setOrientationNatural();
         context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         documents=new File(context.getFilesDir(),"documents"); documents.mkdirs();
         for(File f:documents.listFiles()) f.delete();
@@ -54,11 +55,24 @@ public class ReleaseWorkflowTest {
     private UiObject2 find(String text) throws Exception {
         BySelector selector=By.text(Pattern.compile(text));
         UiObject2 obj=device.wait(Until.findObject(selector),2000);
+        if (obj == null && text.equals("Rosetta E2E Receiver")) {
+            // A fresh Android sharesheet may initially show only its first row of apps.
+            UiObject2 drag = device.findObject(By.res("android:id/drag"));
+            if (drag != null) {
+                android.graphics.Rect bounds = drag.getVisibleBounds();
+                device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), device.getDisplayHeight() / 5, 30);
+                obj = device.wait(Until.findObject(selector), 3000);
+            }
+        }
         if(obj==null && (APP.equals(device.getCurrentPackageName()) || device.getCurrentPackageName().endsWith("documentsui"))) {
-            UiScrollable scroll=new UiScrollable(new UiSelector().scrollable(true));
-            if(scroll.exists()) {
-                scroll.scrollToBeginning(10);
-                for(int n=0;n<12 && (obj=device.findObject(selector))==null;n++) { if(!scroll.scrollForward()) break; }
+            UiObject2 scroll = device.findObject(By.scrollable(true));
+            if (scroll != null) {
+                scroll.scroll(Direction.UP, 10f);
+                for (int n = 0; n < 12 && (obj = device.findObject(selector)) == null; n++) {
+                    scroll = device.findObject(By.scrollable(true));
+                    if (scroll == null) break;
+                    scroll.scroll(Direction.DOWN, 0.65f);
+                }
             }
         }
         if(obj==null) obj=device.wait(Until.findObject(selector),5000);
@@ -70,7 +84,10 @@ public class ReleaseWorkflowTest {
             try {
                 device.waitForIdle();
                 UiObject2 description=device.findObject(By.desc(Pattern.compile(text)));
-                if(description!=null) description.click(); else find(text).click();
+                UiObject2 target = description != null ? description : find(text);
+                // DocumentsUI and the sharesheet often expose labels below their actual hit area.
+                while (!target.isClickable() && target.getParent() != null) target = target.getParent();
+                target.click();
                 device.waitForIdle(); return;
             }
             catch(StaleObjectException stale) { if(attempt==2) throw stale; }
@@ -141,7 +158,71 @@ public class ReleaseWorkflowTest {
         intent.setClipData(android.content.ClipData.newRawUri(name,uri));
         context.startActivity(intent);
     }
-    @After public void restoreRotation() throws Exception { device.unfreezeRotation(); }
+    @After public void restoreRotation() throws Exception { device.setOrientationNatural(); device.unfreezeRotation(); }
+
+    @Test public void cancelSlowReadAndProviderFailuresKeepExistingCredentials() throws Exception {
+        sendFixture("edge.csv"); selected(2);
+        write("slow.csv", "synthetic slow source");
+        sendFixture("slow.csv");
+        find("正在读取文件|Reading file");
+        device.setOrientationLeft();
+        click("取消操作|Cancel operation");
+        assertTrue("Cancellation finishes", device.wait(Until.gone(By.text(Pattern.compile("正在取消|Cancelling"))), 15000));
+        device.setOrientationNatural(); selected(2);
+        write("disconnect.csv", "synthetic disconnected source");
+        sendFixture("disconnect.csv"); find(".*Synthetic provider disconnected.*"); selected(2);
+        target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        click("转换并保存|Convert & Save"); root();
+        UiObject2 field=device.wait(Until.findObject(By.res(Pattern.compile(".*:id/title"))),5000);
+        if (field == null || !field.getClassName().equals("android.widget.EditText")) field=device.findObject(By.clazz("android.widget.EditText"));
+        assertNotNull(field); field.setText("fail-write.json");
+        device.findObject(By.res(Pattern.compile(".*:id/button1"))).click();
+        find(".*保存未完成.*|.*Save failed.*"); selected(2);
+        File recovered = save("recovered.json", false);
+        JSONArray items = new JSONObject(text(recovered)).getJSONArray("items");
+        assertEquals(2, items.length()); assertEquals(PASSWORD, items.getJSONObject(0).getJSONObject("login").getString("password"));
+    }
+
+    @Test public void repeatedSharesRemainReadableUntilExplicitWipe() throws Exception {
+        sendFixture("edge.csv"); selected(2);
+        target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        android.net.Uri first = android.net.Uri.parse(text(new File(context.getFilesDir(), "received-uri.txt")));
+        // Keep the receiver alive: finishing its Activity legitimately revokes Android's temporary grant.
+        device.executeShellCommand("am start -W -f 0x00020000 -n " + APP + "/.MainActivity"); selected(2);
+        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        android.net.Uri second = android.net.Uri.parse(text(new File(context.getFilesDir(), "received-uri.txt")));
+        assertNotEquals(first, second);
+        try (InputStream input = context.getContentResolver().openInputStream(first)) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] buffer = new byte[8192]; int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            assertEquals(PASSWORD, new JSONObject(output.toString("UTF-8")).getJSONArray("items").getJSONObject(0).getJSONObject("login").getString("password"));
+        }
+        device.executeShellCommand("am start -W -f 0x00020000 -n " + APP + "/.MainActivity"); selected(2);
+        device.findObject(By.desc(Pattern.compile("清空内存|Wipe RAM"))).click(); find("打开备份文件|Open a backup");
+        for (android.net.Uri uri : new android.net.Uri[]{first, second}) {
+            try (InputStream ignored = context.getContentResolver().openInputStream(uri)) { fail("Wiped share must not open"); }
+            catch (FileNotFoundException expected) { }
+        }
+    }
+
+    @Test public void tenThousandCredentialsImportReviewAndExport() throws Exception {
+        StringBuilder csv = new StringBuilder("name,url,username,password,note\n");
+        for (int i = 0; i < 10000; i++) csv.append("Synthetic ").append(i).append(",https://example.invalid,user").append(i).append(", password-").append(i).append(" ,note\n");
+        write("large.csv", csv.toString());
+        long started = android.os.SystemClock.elapsedRealtime();
+        sendFixture("large.csv");
+        assertTrue("10k import", device.wait(Until.hasObject(By.text(Pattern.compile("已选 10000 / 共 10000 项|10000 of 10000 selected"))), 60000));
+        long imported = android.os.SystemClock.elapsedRealtime();
+        target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        File output = save("large-output.json", false);
+        long exported = android.os.SystemClock.elapsedRealtime();
+        JSONArray items = new JSONObject(text(output)).getJSONArray("items");
+        assertEquals(10000, items.length());
+        for (int i : new int[]{0, 1234, 9999}) assertEquals(" password-"+i+" ", items.getJSONObject(i).getJSONObject("login").getString("password"));
+        write("performance.json", new JSONObject().put("records",10000).put("importUiMs",imported-started)
+            .put("exportUiMs",exported-imported).put("outputBytes",output.length()).toString());
+    }
 
     @Test public void expandedNativeBackupsImportAndConvertThroughReleaseUi() throws Exception {
         String[] fixtures = {"proton.json", "proton.zip", "lastpass.csv", "nordpass.csv", "dashlane.zip",

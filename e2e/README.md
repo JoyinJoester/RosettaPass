@@ -31,6 +31,9 @@ RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后�
 - `incomingEncryptedShareAndRecipientRead`：外部分享导入、独立生成的 Monica V1 加密文件、
   错误密码重试、真实分享接收端验证。可在不支持第三方 SAF 根目录的测试环境单独运行。
 - `duplicateReviewSurvivesRotationAndExportsChoice`：重复导入、旋转、全部跳过、保留两条，以及导出数量和密码一致性。
+- `cancelSlowReadAndProviderFailuresKeepExistingCredentials`：慢速提供方读取时旋转/取消、读取中断、保存失败后重新导出；原有两条凭证及特殊字符密码不变。
+- `repeatedSharesRemainReadableUntilExplicitWipe`：连续同名分享产生不同 URI，接收 Activity 保持存活时仍能读取首个文件；清空后两个 URI 都不能再次打开。结束接收 Activity 会由 Android 正常回收临时授权，不作为缓存缺陷。
+- `tenThousandCredentialsImportReviewAndExport`：10,000 条合成凭证经实际分享入口导入和 SAF 保存，独立 JSON 核对条数与首/中/末密码；结果写入测试应用 `files/documents/performance.json`，下一个测试会清除此文件。
 - `googleQrImageImportAndAegisExport`：Google 验证器二维码分享导入、相同密钥的冲突确认、Aegis 导出与参数核对。
 - `browserCsvShareConvertAndPreserveFields`：Via、Firefox、Safari 密码 CSV 分享导入和独立接收端校验。
 - `expandedNativeBackupsImportAndConvertThroughReleaseUi`：9 个独立生成的原生文件经分享导入，

@@ -41,6 +41,7 @@
     <!-- Target & Export -->
     <string name="action_export_file">Convert &amp; Save</string>
     <string name="action_share_file">Share</string>
+    <string name="share_expiry_hint">Shared files are available for up to 1 hour. Clearing staged data removes them immediately.</string>
     <string name="action_cxf_ready_title">Ready for CXF Transfer</string>
     <string name="action_cxf_ready_desc">RosettaPass is registered as an Android Credential Exchange source. Open your target password manager, choose Import via Credential Exchange, and pick RosettaPass to pull the %1$d selected items directly.</string>
     <string name="action_cxf_reregister">Refresh CXF Registration</string>

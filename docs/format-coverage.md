@@ -115,7 +115,7 @@ node tools/verify-official-importers.cjs
 1. ARM64 真机，尤其用户的 vivo X100 / Android 17：debug/release 启动、SAF、扫码、原生 Argon2、大库内存。
 2. Bitwarden / 1Password / Proton / NordPass / LastPass / Dashlane 原版账号沙箱的双向恢复；目前官方解析器不能代替账户验收。
 3. Passkey 实际网站登录与 CXF 两应用互传，覆盖算法、PRF/blob 和不可迁移密钥边界。
-4. 大库端到端耗时、取消、内存峰值，以及提供方断开、磁盘不足和分享缓存过期。
+4. 大库取消、提供方断开、写入失败和分享缓存有效期已补充到 [1.2.1 验证记录](operation-lifecycle.md)；真实低内存、磁盘耗尽与 ARM64 大库性能仍需专项验收。
 5. 基于真实但脱敏的原生样本，扩充身份、SSH/Wi-Fi 等类型和其他加密容器；先补数据模型与损失报告，再开放格式入口。
 
 目前没有连接 vivo X100，不宣称已完成该机型/Android 17 的验收。MDBX 仍按用户要求排除。

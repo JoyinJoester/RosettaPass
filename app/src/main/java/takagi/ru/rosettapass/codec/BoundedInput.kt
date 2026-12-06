@@ -11,6 +11,7 @@ fun InputStream.readVaultBytes(limit: Int = 64 * 1024 * 1024): ByteArray {
     }
     try {
         while (true) {
+            ConversionWork.checkpoint()
             val read = read(buffer)
             if (read == -1) break
             require(output.size().toLong() + read <= limit) { "文件超过大小限制（${limit / 1024 / 1024} MiB）" }

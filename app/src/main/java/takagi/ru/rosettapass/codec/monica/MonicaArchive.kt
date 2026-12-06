@@ -23,6 +23,7 @@ internal object MonicaArchive {
             val buffer = ByteArray(8192)
             try {
                 while (true) {
+                    takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
                     require(names.size < MAX_ENTRIES && names.add(name)) { "Too many or duplicate ZIP entries" }
@@ -34,6 +35,7 @@ internal object MonicaArchive {
                     val keep = !entry.isDirectory && name.substringAfterLast('.').lowercase() in setOf("json", "csv", "mafile")
                     val output = if (keep) ByteArrayOutputStream() else null
                     while (true) {
+                        takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
                         val count = zip.read(buffer)
                         if (count < 0) break
                         size += count

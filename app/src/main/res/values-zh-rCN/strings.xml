@@ -41,6 +41,7 @@
     <!-- Target & Export -->
     <string name="action_export_file">转换并保存</string>
     <string name="action_share_file">分享</string>
+    <string name="share_expiry_hint">分享文件最多保留 1 小时，清空暂存会立即移除。</string>
     <string name="action_cxf_ready_title">CXF 导出源已就绪</string>
     <string name="action_cxf_ready_desc">RosettaPass 已注册为系统 CXF 凭证导出源。现在请打开目标密码管理器，选择「从其他应用导入 (CXF)」，选中 RosettaPass 即可直接接收已选的 %1$d 条凭证。</string>
     <string name="action_cxf_reregister">刷新 CXF 系统注册</string>

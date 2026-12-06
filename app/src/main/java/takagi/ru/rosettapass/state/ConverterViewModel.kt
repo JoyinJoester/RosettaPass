@@ -10,7 +10,13 @@ import androidx.credentials.providerevents.transfer.ImportCredentialsRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import takagi.ru.rosettapass.codec.FormatRegistry
 import takagi.ru.rosettapass.codec.ConversionAudit
+import takagi.ru.rosettapass.codec.ConversionWork
 import takagi.ru.rosettapass.codec.readVaultBytes
 import takagi.ru.rosettapass.codec.cxf.CredentialExchangeErrors
 import takagi.ru.rosettapass.codec.cxf.CredentialExchangeRegistrar
@@ -30,6 +37,10 @@ import takagi.ru.rosettapass.model.VaultBundle
 import takagi.ru.rosettapass.codec.otp.*
 import takagi.ru.rosettapass.R
 import java.io.File
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicReference
+
+enum class OperationPhase { READING, DETECTING, IMPORTING, DECRYPTING, CHECKING, EXPORTING, VERIFYING, SAVING, QR, CXF }
 
 data class PendingUnlockFile(
     val bytes: ByteArray,
@@ -61,7 +72,9 @@ data class ConverterUiState(
     val qrCollection: OtpQrCollection = OtpQrCollection(),
     val qrError: OtpQrError? = null,
     val isBusy: Boolean = false,
-    val busyMessage: String? = null,
+    val busyPhase: OperationPhase? = null,
+    val canCancel: Boolean = false,
+    val isCancelling: Boolean = false,
     val selectedImportOverride: FormatId? = null, // null = Auto-detect
     val targetFormat: FormatId = FormatId.KEEPASS_KDBX,
     val activeTypeFilter: ItemType? = null, // null = All
@@ -82,6 +95,74 @@ class ConverterViewModel : ViewModel() {
 
     private val _ui = MutableStateFlow(ConverterUiState())
     val ui: StateFlow<ConverterUiState> = _ui.asStateFlow()
+    private var operation: Job? = null
+    private val activeInput = AtomicReference<InputStream?>()
+
+    private fun startOperation(
+        phase: OperationPhase,
+        cancellable: Boolean = true,
+        onError: (Exception) -> Unit = { error -> _ui.update { it.copy(snackbarMessage = error.message ?: "Operation failed") } },
+        block: suspend CoroutineScope.() -> Unit
+    ) {
+        if (_ui.value.isBusy) return
+        _ui.update { it.copy(isBusy = true, busyPhase = phase, canCancel = cancellable, isCancelling = false) }
+        operation = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try { block() }
+            catch (cancelled: CancellationException) {
+                _ui.update { it.copy(snackbarMessage = "操作已取消，暂存数据未改变 / Cancelled; staged data unchanged") }
+                throw cancelled
+            } catch (error: Exception) {
+                if (!currentCoroutineContext().isActive) {
+                    _ui.update { it.copy(snackbarMessage = "操作已取消，暂存数据未改变 / Cancelled; staged data unchanged") }
+                    throw CancellationException("Operation cancelled", error)
+                }
+                onError(error)
+            }
+            finally {
+                _ui.update { it.copy(isBusy = false, busyPhase = null, canCancel = false, isCancelling = false) }
+                operation = null
+            }
+        }
+        operation?.start()
+    }
+
+    fun cancelOperation() {
+        if (!_ui.value.canCancel || _ui.value.isCancelling) return
+        _ui.update { it.copy(isCancelling = true) }
+        operation?.cancel()
+        closeActiveInput()
+    }
+
+    private fun closeActiveInput() {
+        activeInput.getAndSet(null)?.let { stream ->
+            // Provider close may block; never perform it on the UI thread.
+            CoroutineScope(Dispatchers.IO).launch { try { stream.close() } catch (_: Exception) { } }
+        }
+    }
+
+    private fun phase(value: OperationPhase) { _ui.update { it.copy(busyPhase = value) } }
+
+    private suspend fun <T> compute(block: () -> T): T = withContext(Dispatchers.Default) {
+        val job = currentCoroutineContext()
+        ConversionWork.run({ job.ensureActive() }, block)
+    }
+
+    private suspend fun readInput(context: Context, uri: Uri, limit: Int = 64 * 1024 * 1024): ByteArray {
+        var result: ByteArray? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val job = currentCoroutineContext()
+                val stream = context.contentResolver.openInputStream(uri) ?: error("Cannot read selected file")
+                activeInput.set(stream)
+                try {
+                    ConversionWork.run({ job.ensureActive() }) { stream.use { it.readVaultBytes(limit) } }.also { result = it }
+                } finally {
+                    activeInput.compareAndSet(stream, null)
+                    try { stream.close() } catch (_: Exception) { }
+                }
+            }
+        } catch (error: Exception) { result?.fill(0); throw error }
+    }
 
     fun openQrImport() {
         if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
@@ -107,17 +188,13 @@ class ConverterViewModel : ViewModel() {
 
     private fun readQr(read: suspend () -> List<String>) {
         if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
-        _ui.update { it.copy(isBusy = true, qrImportOpen = true, qrError = null) }
-        viewModelScope.launch {
-            try {
-                val previous = _ui.value.qrCollection
-                val next = withContext(Dispatchers.IO) { previous.add(read().map(OtpQrCodec::parse)) }
-                _ui.update { it.copy(qrCollection = next) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _ui.update { it.copy(qrError = (error as? OtpQrException)?.reason ?: OtpQrError.INVALID) }
-            } finally { _ui.update { it.copy(isBusy = false) } }
+        _ui.update { it.copy(qrImportOpen = true, qrError = null) }
+        startOperation(OperationPhase.QR, onError = { error ->
+            _ui.update { it.copy(qrError = (error as? OtpQrException)?.reason ?: OtpQrError.INVALID) }
+        }) {
+            val previous = _ui.value.qrCollection
+            val next = withContext(Dispatchers.IO) { previous.add(read().map(OtpQrCodec::parse)) }
+            _ui.update { it.copy(qrCollection = next) }
         }
     }
 
@@ -126,8 +203,10 @@ class ConverterViewModel : ViewModel() {
         if (state.isBusy || !state.qrCollection.canImport) return
         val bundle = state.qrCollection.bundle(context.getString(R.string.qr_source))
         // QR imports append so opening a shared image cannot overwrite an existing conversion.
-        applyImportedBundle(context, bundle, appendMode = staging.value.items.isNotEmpty())
-        _ui.update { it.copy(qrImportOpen = false, qrCollection = OtpQrCollection(), qrError = null) }
+        startOperation(OperationPhase.CHECKING) {
+            applyImportedBundle(context, bundle, appendMode = staging.value.items.isNotEmpty())
+            _ui.update { it.copy(qrImportOpen = false, qrCollection = OtpQrCollection(), qrError = null) }
+        }
     }
 
     fun setImportFormatOverride(format: FormatId?) {
@@ -186,8 +265,10 @@ class ConverterViewModel : ViewModel() {
 
     fun importViaCxf(activity: Activity, appendMode: Boolean) {
         if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, lastExportResult = null) }
+        startOperation(OperationPhase.CXF, onError = { error ->
+            _ui.update { it.copy(snackbarMessage = activity.getString(CredentialExchangeErrors.message(error))) }
+        }) {
+            _ui.update { it.copy(lastExportResult = null) }
             try {
                 val response = ProviderEventsManager.create(activity).importCredentials(
                     activity,
@@ -210,13 +291,6 @@ class ConverterViewModel : ViewModel() {
                 applyImportedBundle(activity, bundle, appendMode)
             } catch (_: ImportCredentialsCancellationException) {
                 // User cancelled system picker
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                val msg = activity.getString(CredentialExchangeErrors.message(error))
-                _ui.update { it.copy(snackbarMessage = msg) }
-            } finally {
-                _ui.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -228,50 +302,38 @@ class ConverterViewModel : ViewModel() {
             return
         }
         val override = _ui.value.selectedImportOverride
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, lastExportResult = null, unlockError = null) }
+        startOperation(OperationPhase.READING) {
+            _ui.update { it.copy(lastExportResult = null, unlockError = null) }
             var input: ByteArray? = null
             try {
-                val (fileName, bytes) = withContext(Dispatchers.IO) {
-                    val name = resolveDisplayName(context, uri)
-                    val data = context.contentResolver.openInputStream(uri)?.use { it.readVaultBytes() }
-                        ?: throw IllegalStateException("Cannot read selected file")
-                    name to data
-                }
+                val fileName = withContext(Dispatchers.IO) { resolveDisplayName(context, uri) }
+                val bytes = readInput(context, uri)
                 input = bytes
-                val detected = override ?: withContext(Dispatchers.Default) {
+                phase(OperationPhase.DETECTING)
+                val detected = override ?: compute {
                     FormatRegistry.detectFormat(bytes, fileName)
                 }
-                val needsPassword = withContext(Dispatchers.Default) {
+                val needsPassword = compute {
                     FormatRegistry.requiresPasswordToImport(bytes, detected)
                 }
                 if (needsPassword) {
                     _ui.value.pendingUnlock?.bytes?.fill(0)
                     _ui.update {
                         it.copy(
-                            isBusy = false,
                             pendingUnlock = PendingUnlockFile(bytes, fileName, detected, override, appendMode)
                         )
                     }
                     input = null // Ownership moves to the unlock dialog for password retries.
                 } else {
-                    val bundle = withContext(Dispatchers.IO) {
+                    phase(OperationPhase.IMPORTING)
+                    val bundle = compute {
                         FormatRegistry.importBytes(bytes, fileName, override)
                     }
                     bytes.fill(0)
                     applyImportedBundle(context, bundle, appendMode)
-                    _ui.update { it.copy(isBusy = false) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _ui.update {
-                    it.copy(isBusy = false, snackbarMessage = if (error is OtpQrException)
-                        context.getString(error.reason.messageRes()) else error.message ?: "Import failed")
                 }
             } finally {
                 input?.fill(0)
-                _ui.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -279,41 +341,27 @@ class ConverterViewModel : ViewModel() {
     fun unlockAndImportPendingFile(context: Context, password: String, keyFileUri: Uri?) {
         if (_ui.value.isBusy) return
         val pending = _ui.value.pendingUnlock ?: return
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, unlockError = null) }
-            try {
-                val keyBytes = keyFileUri?.let { uri ->
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readVaultBytes(1024 * 1024) }
-                            ?: throw IllegalStateException("Cannot read key file")
-                    }
-                }
-                val bundle = try {
-                    withContext(Dispatchers.IO) {
-                        FormatRegistry.importBytes(
-                            bytes = pending.bytes,
-                            fileName = pending.fileName,
-                            formatOverride = pending.formatOverride ?: pending.detectedFormat,
-                            password = password.ifEmpty { null },
-                            keyFileBytes = keyBytes
-                        )
-                    }
-                } finally {
-                    keyBytes?.fill(0)
-                }
-                pending.bytes.fill(0)
-                _ui.update { it.copy(pendingUnlock = null, unlockError = null, isBusy = false) }
-                applyImportedBundle(context, bundle, pending.appendMode)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _ui.update {
-                    it.copy(
-                        isBusy = false,
-                        unlockError = error.message ?: "Wrong password or unsupported file"
+        startOperation(OperationPhase.DECRYPTING, onError = { error ->
+            _ui.update { it.copy(unlockError = error.message ?: "Wrong password or unsupported file") }
+        }) {
+            _ui.update { it.copy(unlockError = null) }
+            val keyBytes = keyFileUri?.let { readInput(context, it, 1024 * 1024) }
+            val bundle = try {
+                compute {
+                    FormatRegistry.importBytes(
+                        bytes = pending.bytes,
+                        fileName = pending.fileName,
+                        formatOverride = pending.formatOverride ?: pending.detectedFormat,
+                        password = password.ifEmpty { null },
+                        keyFileBytes = keyBytes
                     )
                 }
+            } finally {
+                keyBytes?.fill(0)
             }
+            applyImportedBundle(context, bundle, pending.appendMode)
+            pending.bytes.fill(0)
+            _ui.update { it.copy(pendingUnlock = null, unlockError = null) }
         }
     }
 
@@ -344,11 +392,13 @@ class ConverterViewModel : ViewModel() {
         if (_ui.value.isBusy || _ui.value.pendingSavePayload != null) return
         val selected = staging.value.selectedItems
         if (selected.isEmpty()) return
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, lastExportResult = null) }
+        startOperation(OperationPhase.EXPORTING) {
+            _ui.update { it.copy(lastExportResult = null) }
+            var output: ByteArray? = null
             try {
-                val verified = withContext(Dispatchers.IO) {
-                    ConversionAudit.exportVerified(selected, target, password)
+                val verified = compute {
+                    ConversionAudit.exportVerified(selected, target, password) { phase(OperationPhase.VERIFYING) }
+                        .also { output = it.bytes }
                 }
                 val payload = PendingExportPayload(
                     format = target,
@@ -359,24 +409,21 @@ class ConverterViewModel : ViewModel() {
                 )
                 _ui.update {
                     it.copy(
-                        isBusy = false,
                         exportToShareAfterEncrypt = shareMode,
                         pendingSavePayload = payload
                     )
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _ui.update {
-                    it.copy(isBusy = false, snackbarMessage = error.message ?: "Export failed")
-                }
-            }
+                output = null // Ownership moves to pendingSavePayload.
+            } finally { output?.fill(0) }
         }
     }
 
     fun writeExportToUri(context: Context, uri: Uri, payload: PendingExportPayload) {
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, pendingSavePayload = null) }
+        startOperation(OperationPhase.SAVING, cancellable = false, onError = { error ->
+            _ui.update { it.copy(lastExportResult = null, snackbarMessage =
+                "保存未完成，目标文件可能不完整，请重新导出 / Save failed; destination may be incomplete. Export again. (${error.javaClass.simpleName})") }
+        }) {
+            _ui.update { it.copy(pendingSavePayload = null, lastExportResult = null) }
             try {
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
@@ -384,39 +431,38 @@ class ConverterViewModel : ViewModel() {
                         out.flush()
                     } ?: throw IllegalStateException("Cannot open destination URI")
                 }
-                payload.bytes.fill(0)
                 _ui.update {
                     it.copy(
-                        isBusy = false,
                         lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings)
                     )
                 }
-            } catch (error: Exception) {
-                payload.bytes.fill(0)
-                _ui.update {
-                    it.copy(isBusy = false, snackbarMessage = error.message ?: "Failed to save file")
-                }
+            } finally { payload.bytes.fill(0) }
+        }
+    }
+
+    suspend fun createTempShareFile(context: Context, payload: PendingExportPayload): File {
+        check(!_ui.value.isBusy)
+        operation = currentCoroutineContext()[Job]
+        _ui.update { it.copy(isBusy = true, busyPhase = OperationPhase.SAVING, canCancel = false) }
+        var created: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                ShareExportCache(context.cacheDir).create(payload.suggestedName, payload.bytes).also { created = it }
             }
+        } catch (error: Exception) { created?.delete(); throw error }
+        finally {
+            operation = null
+            _ui.update { it.copy(isBusy = false, busyPhase = null, canCancel = false, isCancelling = false) }
         }
     }
 
-    suspend fun createTempShareFile(context: Context, payload: PendingExportPayload): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, payload.suggestedName)
-        try { file.writeBytes(payload.bytes) } catch (error: Exception) {
-            file.delete()
-            throw error
-        }
-        file
-    }
-
-    fun completeShare(payload: PendingExportPayload) {
+    fun completeShare(context: Context, payload: PendingExportPayload) {
         payload.bytes.fill(0)
         _ui.update {
             it.copy(
                 pendingSavePayload = null,
-                lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings)
+                lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings),
+                snackbarMessage = context.getString(R.string.share_expiry_hint)
             )
         }
     }
@@ -431,7 +477,7 @@ class ConverterViewModel : ViewModel() {
         _ui.value.pendingUnlock?.bytes?.fill(0)
         _ui.value.pendingSavePayload?.bytes?.fill(0)
         StagingRepository.clear()
-        File(context.cacheDir, "exports").deleteRecursively()
+        ShareExportCache(context.cacheDir).clear()
         _ui.update {
             it.copy(
                 activeTypeFilter = null,
@@ -452,17 +498,21 @@ class ConverterViewModel : ViewModel() {
         refreshCxfRegistration(context)
     }
 
-    private fun applyImportedBundle(context: Context, bundle: VaultBundle, appendMode: Boolean) {
+    private suspend fun applyImportedBundle(context: Context, bundle: VaultBundle, appendMode: Boolean) {
         if (bundle.items.isEmpty()) {
             _ui.update { it.copy(snackbarMessage = context.getString(takagi.ru.rosettapass.R.string.import_empty)) }
             return
         }
-        val plan = ImportMerge.prepare(staging.value.items, bundle, replaceAll = !appendMode)
+        phase(OperationPhase.CHECKING)
+        val baseline = staging.value.items
+        val plan = compute { ImportMerge.prepare(baseline, bundle, replaceAll = !appendMode) }
         if (plan.conflicts.isNotEmpty()) {
             _ui.update { it.copy(pendingMerge = plan, mergeChoices = emptyMap(), lastExportResult = null) }
             return
         }
-        StagingRepository.applyMerge(plan, emptyMap())
+        val merged = compute { ImportMerge.resolve(plan, emptyMap()) }
+        currentCoroutineContext().ensureActive()
+        StagingRepository.applyResolvedMerge(plan, emptyMap(), merged)
         finishImport(context, bundle, appendMode)
     }
 
@@ -472,7 +522,7 @@ class ConverterViewModel : ViewModel() {
         _ui.update { it.copy(mergeChoices = it.mergeChoices + (index to choice)) }
     }
 
-    fun cancelMerge() { _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) } }
+    fun cancelMerge() { if (!_ui.value.isBusy) _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) } }
 
     fun chooseAllMerges(choice: MergeChoice) {
         if (choice == MergeChoice.REPLACE) return
@@ -482,14 +532,15 @@ class ConverterViewModel : ViewModel() {
 
     fun confirmMerge(context: Context) {
         val state = _ui.value
+        if (state.isBusy) return
         val plan = state.pendingMerge ?: return
         if (plan.conflicts.any { it.incomingIndex !in state.mergeChoices }) return
-        try {
-            StagingRepository.applyMerge(plan, state.mergeChoices)
+        startOperation(OperationPhase.CHECKING) {
+            val merged = compute { ImportMerge.resolve(plan, state.mergeChoices) }
+            currentCoroutineContext().ensureActive()
+            StagingRepository.applyResolvedMerge(plan, state.mergeChoices, merged)
             _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) }
             finishImport(context, plan.bundle, appendMode = !plan.replaceAll)
-        } catch (error: IllegalArgumentException) {
-            _ui.update { it.copy(snackbarMessage = error.message) }
         }
     }
 
@@ -524,8 +575,13 @@ class ConverterViewModel : ViewModel() {
     }
 
     override fun onCleared() {
-        _ui.value.pendingUnlock?.bytes?.fill(0)
-        _ui.value.pendingSavePayload?.bytes?.fill(0)
+        val unlock = _ui.value.pendingUnlock?.bytes
+        val export = _ui.value.pendingSavePayload?.bytes
+        val running = operation
+        running?.cancel()
+        closeActiveInput()
+        if (running != null) running.invokeOnCompletion { unlock?.fill(0); export?.fill(0) }
+        else { unlock?.fill(0); export?.fill(0) }
         super.onCleared()
     }
 }

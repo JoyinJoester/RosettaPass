@@ -44,10 +44,14 @@ object ConversionAudit {
     private val cardFieldNames = mapOf("card.name" to "Cardholder Name", "card.brand" to "Card Brand",
         "card.number" to "Card Number", "card.code" to "CVV")
 
-    fun exportVerified(items: List<VaultItem>, target: FormatId, password: String?): VerifiedExport {
+    fun exportVerified(items: List<VaultItem>, target: FormatId, password: String?, onVerify: () -> Unit = {}): VerifiedExport {
+        ConversionWork.checkpoint()
         val (bytes, warnings) = FormatRegistry.exportBytes(items, target, password)
         try {
+            ConversionWork.checkpoint()
+            onVerify()
             val decoded = FormatRegistry.importBytes(bytes, "verification.${target.defaultExtension}", target, password)
+            ConversionWork.checkpoint()
             require(decoded.items.isNotEmpty()) { "输出文件没有可回读的凭证 / No readable credentials in output" }
             require(decoded.warnings.isEmpty()) { "输出回读发现跳过项，请检查逐项报告 / Output verification skipped records" }
             return VerifiedExport(bytes, decoded.items.size, warnings)

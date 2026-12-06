@@ -21,6 +21,7 @@ object ImportMerge {
         val seen = (if (replaceAll) emptyList() else existing).toMutableList()
         val lookup = MatchIndex(seen)
         val conflicts = bundle.items.mapIndexedNotNull { index, incoming ->
+            takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
             val matching = lookup.find(incoming).map { seen[it] }
             val conflict = if (matching.isEmpty()) null else ImportConflict(index, matching, incoming,
                 matching.all { differences(it, incoming).isEmpty() },
@@ -45,6 +46,7 @@ object ImportMerge {
             result += candidate
         }
         plan.bundle.items.forEachIndexed { index, incoming ->
+            takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
             val conflict = conflicts[index]
             val choice = if (conflict == null) MergeChoice.KEEP_BOTH else choices.getValue(index)
             when (choice) {

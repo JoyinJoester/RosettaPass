@@ -31,6 +31,7 @@ import takagi.ru.rosettapass.ui.components.EncryptExportDialog
 import takagi.ru.rosettapass.ui.components.ItemInspectorSheet
 import takagi.ru.rosettapass.ui.components.UnlockFileDialog
 import takagi.ru.rosettapass.ui.components.ImportMergeReview
+import takagi.ru.rosettapass.ui.components.OperationProgressDialog
 import takagi.ru.rosettapass.ui.screens.ConverterScreen
 import takagi.ru.rosettapass.ui.screens.FormatsGuideScreen
 import takagi.ru.rosettapass.ui.screens.SettingsScreen
@@ -153,7 +154,7 @@ private fun RosettaPassMainShell(
                 }
                 context.startActivity(Intent.createChooser(sendIntent, payload.suggestedName))
                 launchedExportId = payload.id
-                viewModel.completeShare(payload)
+                viewModel.completeShare(context, payload)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -171,6 +172,7 @@ private fun RosettaPassMainShell(
         OtpQrImportScreen(ui, viewModel::closeQrImport, viewModel::readQrText,
             { viewModel.readQrImages(context, it) }, viewModel::clearQrImport,
             { viewModel.confirmQrImport(context); selectedTab = 0 })
+        OperationProgressDialog(ui, viewModel::cancelOperation)
         return
     }
 
@@ -246,4 +248,5 @@ private fun RosettaPassMainShell(
             onConfirm = viewModel::confirmEncryptedExport
         )
     }
+    OperationProgressDialog(ui, viewModel::cancelOperation)
 }

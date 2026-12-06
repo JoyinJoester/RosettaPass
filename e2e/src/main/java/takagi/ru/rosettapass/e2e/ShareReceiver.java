@@ -14,6 +14,7 @@ public class ShareReceiver extends Activity {
         String message;
         try {
             Uri uri = getIntent().getParcelableExtra(android.content.Intent.EXTRA_STREAM);
+            Files.write(new File(getFilesDir(), "received-uri.txt").toPath(), uri.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             try(InputStream in=getContentResolver().openInputStream(uri)) {
                 Files.copy(in, new File(getFilesDir(), "received.bin").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }

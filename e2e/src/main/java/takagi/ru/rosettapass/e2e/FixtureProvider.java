@@ -48,6 +48,25 @@ public class FixtureProvider extends DocumentsProvider {
     }
     public boolean isChildDocument(String parent, String child) { return parent.equals("root") && !child.equals("root"); }
     public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal) throws FileNotFoundException {
+        if (id.equals("fail-write.json") && mode.contains("w")) throw new FileNotFoundException("Synthetic provider write failure");
+        if (mode.equals("r") && (id.equals("slow.csv") || id.equals("disconnect.csv"))) {
+            try {
+                ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+                new Thread(() -> {
+                    try {
+                        java.io.OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]);
+                        output.write("name,url,username,password\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        if (id.equals("disconnect.csv")) { pipe[1].closeWithError("Synthetic provider disconnected"); return; }
+                        for (int i = 0; i < 400; i++) {
+                            output.write(("Slow" + i + ",https://example.invalid,slow" + i + ",synthetic\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            output.flush(); Thread.sleep(75);
+                        }
+                        output.close();
+                    } catch (Exception ignored) { try { pipe[1].close(); } catch (IOException ignoredClose) { } }
+                }, "synthetic-provider").start();
+                return pipe[0];
+            } catch (IOException error) { throw new FileNotFoundException("Cannot create test pipe"); }
+        }
         return ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.parseMode(mode));
     }
     public String createDocument(String parent, String mime, String name) throws FileNotFoundException {
