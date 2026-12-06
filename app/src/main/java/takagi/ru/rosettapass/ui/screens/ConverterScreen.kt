@@ -35,6 +35,7 @@ fun ConverterScreen(
     val isZh = LocalConfiguration.current.locales[0].language.startsWith("zh")
     val hasData = staging.items.isNotEmpty()
     var showBrowserFormats by rememberSaveable { mutableStateOf(false) }
+    var showConversionReview by rememberSaveable { mutableStateOf(false) }
     val selected = staging.selectedItems
     val forecast = remember(selected, ui.targetFormat, isZh) { FormatRegistry.forecastCompatibility(selected, ui.targetFormat, isZh) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -100,6 +101,10 @@ fun ConverterScreen(
                     Text(ui.targetFormat.notes(isZh), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (forecast.warnings.isNotEmpty()) NoticePanel(stringResource(R.string.compat_warnings_title), forecast.warnings)
+                    OutlinedButton(onClick = { showConversionReview = true }, enabled = !ui.isBusy && selected.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (isZh) "逐项转换检查" else "Review each converted field")
+                    }
                     if (ui.targetFormat == FormatId.CXF_SYSTEM) {
                         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -142,4 +147,5 @@ fun ConverterScreen(
     if (showBrowserFormats) FormatPickerSheet(ui.selectedImportOverride, isZh, importing = true,
         onSelect = { format -> onSelectImportOverride(format); showBrowserFormats = false; onPickFile(false) },
         onDismiss = { showBrowserFormats = false }, allowedFormats = BrowserCsvAdapter.formats)
+    if (showConversionReview) ConversionReview(selected, ui.targetFormat, { showConversionReview = false })
 }

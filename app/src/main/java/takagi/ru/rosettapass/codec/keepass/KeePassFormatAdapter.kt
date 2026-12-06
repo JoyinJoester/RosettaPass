@@ -127,6 +127,10 @@ object KeePassFormatAdapter {
         return output.toByteArray() to warnings
     }
 
+    /** Uses the exact entry encoder/decoder without running a KDF for every preview row. */
+    internal fun previewItem(item: VaultItem): List<VaultItem> = listOfNotNull(parseEntry(buildEntry(item),
+        item.folder.split('/', '\\').map(String::trim).filter(String::isNotEmpty).joinToString("/")))
+
     private fun buildCredentials(password: String?, keyFileBytes: ByteArray?): Credentials {
         val pwd = password?.takeIf { it.isNotEmpty() }
         val key = keyFileBytes?.takeIf { it.isNotEmpty() }

@@ -10,6 +10,7 @@ Android 离线密码与验证器数据转换工具。导入文件后预览、筛
 - 浏览器密码 CSV：Via、Chrome、Edge、Brave、Opera、Vivaldi、Firefox、Safari / Apple 密码。
 - TOTP / HOTP 二维码及 Google 验证器迁移二维码，支持相机、图片、粘贴和分享入口，以及多账号、分片导入。
 - Monica 的配色、调色、日间 / 夜间模式和应用内 DPI 设置。
+- 逐项字段转换检查、重复与冲突确认，以及导出文件回读校验。
 - Android Credential Exchange（CXF）入口，实际可用性取决于系统和接收应用。
 
 应用不申请网络权限，转换数据暂存在内存中。文件保存和分享由用户发起；导出前会提示目标格式无法保留的内容。
@@ -45,6 +46,7 @@ Windows PowerShell 使用 `./gradlew.bat`。产物位于：
 功能与验证记录：
 
 - [浏览器密码格式](docs/browser-passwords.md)
+- [转换检查与重复记录处理](docs/migration-review.md)
 - [Monica 备份](docs/monica-backups.md)
 - [验证器二维码](docs/otp-qr-import.md)
 - [Monica 外观与缩放](docs/appearance-settings.md)

@@ -30,9 +30,16 @@ public class FixtureProvider extends DocumentsProvider {
     private MatrixCursor cursor(String[] p) { return new MatrixCursor(p != null ? p : new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED}); }
     private void add(MatrixCursor c, File f, String id) {
         c.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_DISPLAY_NAME, id.equals("root") ? "Rosetta E2E" : f.getName())
-            .add(Document.COLUMN_MIME_TYPE, f.isDirectory() ? Document.MIME_TYPE_DIR : f.getName().endsWith(".png") ? "image/png" : "application/octet-stream")
+            .add(Document.COLUMN_MIME_TYPE, f.isDirectory() ? Document.MIME_TYPE_DIR : mime(f.getName()))
             .add(Document.COLUMN_FLAGS, f.isDirectory() ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_DELETE)
             .add(Document.COLUMN_SIZE, f.length()).add(Document.COLUMN_LAST_MODIFIED, f.lastModified());
+    }
+    private String mime(String name) {
+        if(name.endsWith(".png")) return "image/png";
+        if(name.endsWith(".zip")) return "application/zip";
+        if(name.endsWith(".csv")) return "text/csv";
+        if(name.endsWith(".json")) return "application/json";
+        return "application/octet-stream";
     }
     public Cursor queryDocument(String id, String[] p) throws FileNotFoundException { MatrixCursor c=cursor(p); add(c,file(id),id); return c; }
     public Cursor queryChildDocuments(String id, String[] p, String sort) throws FileNotFoundException {

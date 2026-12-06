@@ -67,22 +67,31 @@ public class ReleaseWorkflowTest {
     }
     private void click(String text) throws Exception {
         for(int attempt=0;attempt<3;attempt++) {
-            try { device.waitForIdle(); find(text).click(); device.waitForIdle(); return; }
+            try {
+                device.waitForIdle();
+                UiObject2 description=device.findObject(By.desc(Pattern.compile(text)));
+                if(description!=null) description.click(); else find(text).click();
+                device.waitForIdle(); return;
+            }
             catch(StaleObjectException stale) { if(attempt==2) throw stale; }
         }
     }
     private void root() throws Exception {
         device.wait(Until.hasObject(By.pkg(Pattern.compile(".*documentsui"))),10000);
         device.waitForIdle();
-        if(device.hasObject(By.text("edge.csv"))) return;
-        UiObject2 nav=device.wait(Until.findObject(By.desc(Pattern.compile("显示根目录|Show roots|打开导航抽屉|Open navigation drawer"))),5000);
-        if(nav!=null) nav.click();
-        UiObject2 roots=device.wait(Until.findObject(By.res(Pattern.compile(".*:id/roots_list"))),5000);
+        if(device.hasObject(By.text(Pattern.compile("edge.csv|interop-keepass.kdbx")))) return;
+        BySelector rootsSelector=By.res(Pattern.compile(".*:id/roots_list"));
+        UiObject2 roots=device.findObject(rootsSelector);
+        if(roots==null) {
+            UiObject2 nav=device.wait(Until.findObject(By.desc(Pattern.compile("显示根目录|Show roots|打开导航抽屉|Open navigation drawer"))),5000);
+            if(nav!=null) nav.click();
+            roots=device.wait(Until.findObject(rootsSelector),5000);
+        }
         assertNotNull("SAF roots drawer",roots);
         UiObject2 item=roots.findObject(By.text("Rosetta E2E")); assertNotNull(item);
         while(!item.isClickable() && item.getParent()!=null) item=item.getParent();
         item.click(); device.waitForIdle();
-        find("edge.csv");
+        find("edge.csv|interop-keepass.kdbx");
     }
     private void pick(String name,boolean append) throws Exception {
         if(!device.hasObject(By.text(Pattern.compile("打开备份文件|Open a backup")))) {
@@ -211,7 +220,10 @@ public class ReleaseWorkflowTest {
         share.setClipData(android.content.ClipData.newRawUri("synthetic QR", uri));
         context.startActivity(share);
         find("已识别 3 个账号|Recognized 3 account\\(s\\)");
-        click("加入转换列表|Add to conversion list"); selected(3);
+        click("加入转换列表|Add to conversion list");
+        // Synthetic accounts deliberately share a secret; preserving all requires an explicit decision.
+        find("重复与冲突|Duplicates and conflicts");
+        click("全部保留两条|Keep all copies"); click("确认导入.*|Confirm import.*"); selected(3);
         target("Aegis", "Aegis 验证器 JSON|Aegis Authenticator JSON");
         device.findObject(By.desc(Pattern.compile("分享|Share"))).click();
         click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
@@ -302,6 +314,83 @@ public class ReleaseWorkflowTest {
         find("追加合并|Add / Merge"); device.findObject(By.desc(Pattern.compile("清空内存|Wipe RAM"))).click();
         find("打开备份文件|Open a backup");
     }
+    @Test public void duplicateReviewSurvivesRotationAndExportsChoice() throws Exception {
+        pick("edge.csv",false); selected(2);
+        pick("edge.csv",true);
+        find("重复与冲突|Duplicates and conflicts");
+        device.setOrientationLeft(); device.waitForIdle();
+        find("重复与冲突|Duplicates and conflicts");
+        device.setOrientationNatural(); device.waitForIdle();
+        click("全部跳过|Skip all"); click("确认导入.*|Confirm import.*"); selected(2);
+        pick("edge.csv",true); click("全部保留两条|Keep all copies"); click("确认导入.*|Confirm import.*"); selected(4);
+        target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        File json=save("duplicates.json",false);
+        JSONArray items=new JSONObject(text(json)).getJSONArray("items");
+        assertEquals(4,items.length());
+        int matches=0;
+        for(int i=0;i<items.length();i++) if(PASSWORD.equals(items.getJSONObject(i).getJSONObject("login").getString("password"))) matches++;
+        assertEquals(2,matches);
+    }
+
+    @Test public void monicaRestoresConvertedBackup() throws Exception {
+        String monica=InstrumentationRegistry.getArguments().getString("monicaPackage");
+        org.junit.Assume.assumeNotNull(monica);
+        org.junit.Assume.assumeTrue("Use an isolated initialized Monica test profile",monica.startsWith("takagi.ru.monica."));
+        String marker=Long.toString(System.currentTimeMillis());
+        String nativeTitle="Native Migration " + marker;
+        write("edge.csv","name,url,username,password,note\r\n"+nativeTitle+",https://native-"+marker+".invalid, user ,\"" + PASSWORD.replace("\"","\"\"") + "\",\" note\r\nend \"\r\nNative Second "+marker+",https://native-second-"+marker+".invalid,second,p2,n2\r\n");
+        pick("edge.csv",false); selected(2);
+        target("Monica","Monica 加密备份|Monica Encrypted Backup");
+        save("interop-monica.enc.zip",true);
+        device.executeShellCommand("am start -W -n " + monica + "/takagi.ru.monica.ModernVisibleLauncherAlias");
+        device.waitForIdle();
+        for(int back=0;back<5 && !device.hasObject(By.text("Pwd"));back++) { device.pressBack(); device.waitForIdle(); }
+        click("Set"); click("Database & Backup"); click("Import Data");
+        click("Files|文件");
+        click("Tap to select file|File selected|点击选择文件");
+        root(); click("interop-monica.enc.zip");
+        click("Start Import|开始导入");
+        click("Restore|恢复");
+        UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000);
+        assertNotNull("Monica backup password",field); field.setText("test-master-password"); device.waitForIdle();
+        click("Confirm|确认");
+        assertTrue("Monica imported two records",device.wait(Until.hasObject(By.text(Pattern.compile("Successfully imported 2 data entries|.*2 imported.*0 skipped.*0 failed.*"))),30000));
+        device.dumpWindowHierarchy(new File(context.getFilesDir(),"monica-restore.xml"));
+    }
+
+    @Test public void keepassDxOpensConvertedDatabase() throws Exception {
+        org.junit.Assume.assumeTrue("Pass -e keepassDx true with KeePassDX installed on an isolated device",
+            "true".equals(InstrumentationRegistry.getArguments().getString("keepassDx")));
+        pick("edge.csv",false); selected(2);
+        target("KeePass","KeePass KDBX4 数据库|KeePass KDBX4");
+        save("interop-keepass.kdbx",true);
+        device.executeShellCommand("am force-stop com.kunzisoft.keepass.libre");
+        device.executeShellCommand("am start -W -n com.kunzisoft.keepass.libre/com.kunzisoft.keepass.activities.FileDatabaseSelectActivity");
+        click("打开已有.*|打开现有.*|Open existing vault|Open existing database");
+        root(); click("interop-keepass.kdbx");
+        UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000);
+        assertNotNull("KeePassDX password prompt",field); field.click(); field.setText("test-master-password");
+        device.waitForIdle();
+        BySelector imeDone=By.res("com.google.android.inputmethod.latin","key_pos_ime_action");
+        if(device.wait(Until.hasObject(imeDone),3000)) {
+            device.pressBack(); device.wait(Until.gone(imeDone),5000); device.waitForIdle();
+        }
+        UiObject2 unlock=device.wait(Until.findObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")),5000);
+        assertNotNull("KeePassDX unlock action",unlock); unlock.click();
+        boolean opened=device.wait(Until.hasObject(By.text("Edge Login")),5000);
+        // The keyboard's inset animation can move the button during the first click.
+        if(!opened && device.hasObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")) &&
+            !device.hasObject(By.res("com.kunzisoft.keepass.libre","activity_password_info_text"))) {
+            device.waitForIdle();
+            device.findObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")).click();
+            opened=device.wait(Until.hasObject(By.text("Edge Login")),20000);
+        }
+        if(!opened) device.dumpWindowHierarchy(new File(context.getFilesDir(),"keepass-failure.xml"));
+        assertTrue("KeePassDX recovered login titles",opened);
+        assertTrue("KeePassDX recovered username",device.wait(Until.hasObject(By.text(" user ")),5000));
+        device.dumpWindowHierarchy(new File(context.getFilesDir(),"keepass-success.xml"));
+    }
+
     @Test public void realPickerSaveAppendErrorsEncryptionAndShare() throws Exception {
         pick("edge.csv",false); selected(2);
         target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
@@ -317,7 +406,7 @@ public class ReleaseWorkflowTest {
         pick("monica.zip",true); selected(4);
         target("Chrome","Chrome / Edge 浏览器 CSV|Chrome / Edge CSV");
         File csv=save("02-chrome.csv",false); assertTrue(text(csv).contains("Monica Login"));
-        find("已将 3 条记录导出.*|Exported 3 items.*");
+        find(".*回读校验 3 条凭证.*|.*read back 3 credentials.*");
         target("KeePass","KeePass KDBX4 数据库|KeePass KDBX4");
         File kdbx=save("03-keepass.kdbx",true); assertEquals(3,Files.readAllBytes(kdbx.toPath())[0]);
         pick("03-keepass.kdbx",false); unlock("wrong");

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import takagi.ru.rosettapass.codec.FormatRegistry
+import takagi.ru.rosettapass.codec.ConversionAudit
 import takagi.ru.rosettapass.codec.readVaultBytes
 import takagi.ru.rosettapass.codec.cxf.CredentialExchangeErrors
 import takagi.ru.rosettapass.codec.cxf.CredentialExchangeRegistrar
@@ -54,6 +55,8 @@ data class PendingExportPayload(
 )
 
 data class ConverterUiState(
+    val pendingMerge: ImportMergePlan? = null,
+    val mergeChoices: Map<Int, MergeChoice> = emptyMap(),
     val qrImportOpen: Boolean = false,
     val qrCollection: OtpQrCollection = OtpQrCollection(),
     val qrError: OtpQrError? = null,
@@ -81,7 +84,7 @@ class ConverterViewModel : ViewModel() {
     val ui: StateFlow<ConverterUiState> = _ui.asStateFlow()
 
     fun openQrImport() {
-        if (_ui.value.isBusy) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
         _ui.update { it.copy(qrImportOpen = true, qrError = null) }
     }
 
@@ -103,7 +106,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     private fun readQr(read: suspend () -> List<String>) {
-        if (_ui.value.isBusy) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
         _ui.update { it.copy(isBusy = true, qrImportOpen = true, qrError = null) }
         viewModelScope.launch {
             try {
@@ -124,8 +127,7 @@ class ConverterViewModel : ViewModel() {
         val bundle = state.qrCollection.bundle(context.getString(R.string.qr_source))
         // QR imports append so opening a shared image cannot overwrite an existing conversion.
         applyImportedBundle(context, bundle, appendMode = staging.value.items.isNotEmpty())
-        _ui.update { it.copy(qrImportOpen = false, qrCollection = OtpQrCollection(), qrError = null,
-            snackbarMessage = context.getString(R.string.qr_added, bundle.items.size)) }
+        _ui.update { it.copy(qrImportOpen = false, qrCollection = OtpQrCollection(), qrError = null) }
     }
 
     fun setImportFormatOverride(format: FormatId?) {
@@ -183,7 +185,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun importViaCxf(activity: Activity, appendMode: Boolean) {
-        if (_ui.value.isBusy) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
         viewModelScope.launch {
             _ui.update { it.copy(isBusy = true, lastExportResult = null) }
             try {
@@ -220,7 +222,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun handlePickedFile(context: Context, uri: Uri, appendMode: Boolean) {
-        if (_ui.value.isBusy) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
         if (runCatching { context.contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false)) {
             readQrImages(context, listOf(uri))
             return
@@ -316,7 +318,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun beginFileExport(shareMode: Boolean) {
-        if (_ui.value.isBusy || _ui.value.pendingSavePayload != null) return
+        if (_ui.value.isBusy || _ui.value.pendingSavePayload != null || _ui.value.pendingMerge != null) return
         val target = _ui.value.targetFormat
         if (target == FormatId.CXF_SYSTEM) return
         val selected = staging.value.selectedItems
@@ -345,15 +347,15 @@ class ConverterViewModel : ViewModel() {
         viewModelScope.launch {
             _ui.update { it.copy(isBusy = true, lastExportResult = null) }
             try {
-                val (bytes, warnings) = withContext(Dispatchers.IO) {
-                    FormatRegistry.exportBytes(selected, target, password)
+                val verified = withContext(Dispatchers.IO) {
+                    ConversionAudit.exportVerified(selected, target, password)
                 }
                 val payload = PendingExportPayload(
                     format = target,
                     suggestedName = FormatRegistry.suggestedFileName(target),
-                    bytes = bytes,
-                    count = FormatRegistry.forecastCompatibility(selected, target, isZh = false).exportableCount,
-                    warnings = warnings
+                    bytes = verified.bytes,
+                    count = verified.readableCount,
+                    warnings = verified.warnings
                 )
                 _ui.update {
                     it.copy(
@@ -442,6 +444,8 @@ class ConverterViewModel : ViewModel() {
                 qrImportOpen = false,
                 qrCollection = OtpQrCollection(),
                 qrError = null,
+                pendingMerge = null,
+                mergeChoices = emptyMap(),
                 snackbarMessage = toastMessage
             )
         }
@@ -453,11 +457,43 @@ class ConverterViewModel : ViewModel() {
             _ui.update { it.copy(snackbarMessage = context.getString(takagi.ru.rosettapass.R.string.import_empty)) }
             return
         }
-        if (appendMode && staging.value.items.isNotEmpty()) {
-            StagingRepository.append(bundle)
-        } else {
-            StagingRepository.replaceWith(bundle)
+        val plan = ImportMerge.prepare(staging.value.items, bundle, replaceAll = !appendMode)
+        if (plan.conflicts.isNotEmpty()) {
+            _ui.update { it.copy(pendingMerge = plan, mergeChoices = emptyMap(), lastExportResult = null) }
+            return
         }
+        StagingRepository.applyMerge(plan, emptyMap())
+        finishImport(context, bundle, appendMode)
+    }
+
+    fun chooseMerge(index: Int, choice: MergeChoice) {
+        val conflict = _ui.value.pendingMerge?.conflicts?.firstOrNull { it.incomingIndex == index } ?: return
+        if (choice == MergeChoice.REPLACE && !conflict.canReplace) return
+        _ui.update { it.copy(mergeChoices = it.mergeChoices + (index to choice)) }
+    }
+
+    fun cancelMerge() { _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) } }
+
+    fun chooseAllMerges(choice: MergeChoice) {
+        if (choice == MergeChoice.REPLACE) return
+        val plan = _ui.value.pendingMerge ?: return
+        _ui.update { it.copy(mergeChoices = plan.conflicts.associate { conflict -> conflict.incomingIndex to choice }) }
+    }
+
+    fun confirmMerge(context: Context) {
+        val state = _ui.value
+        val plan = state.pendingMerge ?: return
+        if (plan.conflicts.any { it.incomingIndex !in state.mergeChoices }) return
+        try {
+            StagingRepository.applyMerge(plan, state.mergeChoices)
+            _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) }
+            finishImport(context, plan.bundle, appendMode = !plan.replaceAll)
+        } catch (error: IllegalArgumentException) {
+            _ui.update { it.copy(snackbarMessage = error.message) }
+        }
+    }
+
+    private fun finishImport(context: Context, bundle: VaultBundle, appendMode: Boolean) {
         // Smart default target: if imported via CXF, suggest KDBX; if imported from file, suggest CXF System or Bitwarden JSON
         val smartTarget = when (bundle.sourceFormat) {
             FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> FormatId.KEEPASS_KDBX

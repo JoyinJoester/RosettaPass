@@ -69,6 +69,14 @@ class OtpQrImportTest {
         paste(fixture("part0"))
         assertEquals(2, vm.ui.value.qrCollection.credentials.size)
         click(R.string.qr_confirm)
+        // The two migration parts share a secret, so the user must explicitly keep both accounts.
+        compose.onNodeWithTag("merge_confirm").assertIsNotEnabled()
+        val conflictIndex = compose.runOnIdle {
+            assertEquals(1, StagingRepository.state.value.items.size)
+            vm.ui.value.pendingMerge!!.conflicts.single().incomingIndex
+        }
+        compose.onNodeWithTag("merge_${conflictIndex}_KEEP_BOTH").performScrollTo().performClick()
+        compose.onNodeWithTag("merge_confirm").assertIsEnabled().performClick()
         compose.runOnIdle {
             val all = StagingRepository.state.value.items
             assertEquals(3, all.size)

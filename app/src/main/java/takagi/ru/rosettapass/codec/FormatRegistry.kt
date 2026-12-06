@@ -171,7 +171,7 @@ object FormatRegistry {
                 FormatId.MONICA_ZIP -> item.type != ItemType.PASSKEY
                 FormatId.AEGIS_JSON, FormatId.OTP_URI_TXT, FormatId.BITWARDEN_AUTH_CSV -> item.totp != null
                 FormatId.CHROME_CSV, FormatId.VIA_CSV, FormatId.FIREFOX_CSV, FormatId.SAFARI_CSV -> item.type == ItemType.LOGIN
-                FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> item.type != ItemType.CARD
+                FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> CxfCredentialCodec.hasExportableCredential(item)
                 FormatId.BITWARDEN_JSON, FormatId.BITWARDEN_JSON_ENCRYPTED -> {
                     if (item.type == ItemType.PASSKEY && item.username.isBlank() && item.password.isBlank() && item.totp == null) {
                         item.passkey?.algorithm == PasskeyPrivateKeySupport.ALGORITHM_ES256 && item.passkey.blobs == null
@@ -187,6 +187,12 @@ object FormatRegistry {
         }
 
         if (target in BrowserCsvAdapter.formats) warnings += BrowserCsvAdapter.exportWarnings(items, target, isZh)
+        if (target in setOf(FormatId.CXF_SYSTEM, FormatId.CXF_JSON)) {
+            if (items.any { it.totp != null && it.totp.otpType != OtpType.TOTP })
+                warnings += if (isZh) "CXF 只写入标准 TOTP；HOTP、Steam 等令牌不会写入" else "CXF only writes standard TOTP; HOTP, Steam and other tokens are omitted"
+            if (items.any { (it.passkey?.signCount ?: 0) != 0L })
+                warnings += if (isZh) "CXF 不写入签名计数非零的通行密钥" else "CXF omits passkeys with a non-zero signature counter"
+        }
         if (target == FormatId.MONICA_ZIP || target == FormatId.MONICA_ZIP_ENCRYPTED) {
             warnings += MonicaFormatAdapter.exportWarnings(items, target == FormatId.MONICA_ZIP_ENCRYPTED)
         } else if (items.any { it.monicaSource != null }) {

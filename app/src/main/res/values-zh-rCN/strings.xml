@@ -47,7 +47,7 @@
     <string name="compat_will_export">已准备好转换 %1$d 项</string>
     <string name="compat_warnings_title">格式兼容性提示</string>
     <string name="export_success_title">转换导出完成</string>
-    <string name="export_success_message">已将 %1$d 条记录导出为 %2$s。</string>
+    <string name="export_success_message">已导出为 %2$s，并回读校验 %1$d 条凭证。</string>
     <string name="wipe_success">已从内存中彻底清除暂存凭证</string>
 
     <!-- Password dialog -->

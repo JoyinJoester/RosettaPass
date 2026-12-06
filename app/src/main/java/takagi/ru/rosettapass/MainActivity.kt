@@ -30,6 +30,7 @@ import takagi.ru.rosettapass.ui.components.RosettaNavigation
 import takagi.ru.rosettapass.ui.components.EncryptExportDialog
 import takagi.ru.rosettapass.ui.components.ItemInspectorSheet
 import takagi.ru.rosettapass.ui.components.UnlockFileDialog
+import takagi.ru.rosettapass.ui.components.ImportMergeReview
 import takagi.ru.rosettapass.ui.screens.ConverterScreen
 import takagi.ru.rosettapass.ui.screens.FormatsGuideScreen
 import takagi.ru.rosettapass.ui.screens.SettingsScreen
@@ -220,6 +221,11 @@ private fun RosettaPassMainShell(
             onDeselectAll = { StagingRepository.deselectAll() },
             onDismiss = { showInspector = false }
         )
+    }
+
+    ui.pendingMerge?.let { plan ->
+        ImportMergeReview(plan, ui.mergeChoices, viewModel::chooseMerge,
+            { viewModel.confirmMerge(context) }, viewModel::cancelMerge, viewModel::chooseAllMerges)
     }
 
     ui.pendingUnlock?.let { pending ->

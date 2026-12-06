@@ -291,6 +291,20 @@ object MonicaFormatAdapter {
             finally { plain.fill(0) }
         } else plain to warnings
     }
+
+    /** Preview record mapping without encrypting a temporary archive per entry. Links need batch review. */
+    internal fun previewItem(item: VaultItem, encrypted: Boolean): List<VaultItem> {
+        if (!encrypted && item.type == ItemType.PASSKEY) return emptyList()
+        fun roundTrip(value: VaultItem): VaultItem {
+            val (kind, record) = MonicaRecords.encode(value, 1)
+            return MonicaRecords.decode(record, kind, "preview", portable = true)
+        }
+        return buildList {
+            add(roundTrip(item))
+            if (encrypted && item.type != ItemType.PASSKEY && item.passkey != null)
+                add(roundTrip(item.copy(type = ItemType.PASSKEY, monicaSource = null)))
+        }
+    }
 }
 
 internal class MonicaRecordException(message: String) : IllegalArgumentException(message)

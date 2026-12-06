@@ -16,6 +16,10 @@ import java.util.UUID
  * Supports basic-auth, passkey (with FIDO2 extensions), totp, and note credentials.
  */
 object CxfCredentialCodec {
+    fun hasExportableCredential(item: VaultItem): Boolean =
+        json.parseToJsonElement(encode(listOf(item))).jsonObject["accounts"]!!.jsonArray
+            .any { it.jsonObject["items"]!!.jsonArray.isNotEmpty() }
+
     const val MAX_DOCUMENT_CHARS = 32 * 1024 * 1024
     private const val MAX_ITEMS = 50_000
     private val json = Json { ignoreUnknownKeys = true }

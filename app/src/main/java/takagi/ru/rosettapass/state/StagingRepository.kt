@@ -32,22 +32,34 @@ object StagingRepository {
     val state: StateFlow<StagingState> = _state.asStateFlow()
 
     fun replaceWith(bundle: VaultBundle) {
+        val uniqueItems = mutableListOf<VaultItem>()
+        bundle.items.forEach { uniqueItems += ImportMerge.unique(it, uniqueItems) }
         _state.value = StagingState(
             sources = listOf(SourceMeta(bundle.sourceLabel, bundle.sourceFormat, bundle.items.size)),
-            items = bundle.items,
-            selectedIds = bundle.items.mapTo(linkedSetOf()) { it.id },
+            items = uniqueItems,
+            selectedIds = uniqueItems.mapTo(linkedSetOf()) { it.id },
             importWarnings = bundle.warnings
         )
     }
 
     fun append(bundle: VaultBundle) {
+        val plan = ImportMerge.prepare(_state.value.items, bundle)
+        require(plan.conflicts.isEmpty()) { "Review duplicate records before appending" }
+        applyMerge(plan, emptyMap())
+    }
+
+    fun applyMerge(plan: ImportMergePlan, choices: Map<Int, MergeChoice>) {
         val current = _state.value
-        val newIds = bundle.items.map { it.id }
+        require(current.items == plan.baseline) { "暂存数据已变化，请重新导入 / Staging changed" }
+        val merged = ImportMerge.resolve(plan, choices)
+        val oldById = (if (plan.replaceAll) emptyList() else current.items).associateBy { it.id }
+        val changedIds = merged.filter { oldById[it.id] != it }.map { it.id }
         _state.value = StagingState(
-            sources = current.sources + SourceMeta(bundle.sourceLabel, bundle.sourceFormat, bundle.items.size),
-            items = current.items + bundle.items,
-            selectedIds = current.selectedIds + newIds,
-            importWarnings = current.importWarnings + bundle.warnings
+            sources = (if (plan.replaceAll) emptyList() else current.sources) + SourceMeta(plan.bundle.sourceLabel, plan.bundle.sourceFormat,
+                plan.bundle.items.size - choices.values.count { it == MergeChoice.SKIP }),
+            items = merged,
+            selectedIds = (if (plan.replaceAll) emptySet() else current.selectedIds) + changedIds,
+            importWarnings = ((if (plan.replaceAll) emptyList() else current.importWarnings) + plan.bundle.warnings).distinct()
         )
     }
 

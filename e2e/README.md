@@ -18,7 +18,8 @@ python e2e/verify_exports.py --serial <serial> --output build/practical-exports
 ```
 
 每个测试开始时会重置**测试应用自己的**合成数据，并冷启动 RosettaPass。
-不会读取或修改已安装 Monica 的数据库。请在专用测试设备上运行；冷启动会清掉
+默认测试不会读取或修改已安装 Monica 的数据库；下述可选 Monica 恢复测试会向指定的测试环境导入合成数据。
+请在专用测试设备上运行；冷启动会清掉
 RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后运行，因为独立 Python
 校验需要它保留的四个实际导出文件。
 
@@ -29,6 +30,21 @@ RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后�
   替换导入、选择器中旋转后追加、旋转后取消保存、清空暂存。
 - `incomingEncryptedShareAndRecipientRead`：外部分享导入、独立生成的 Monica V1 加密文件、
   错误密码重试、真实分享接收端验证。可在不支持第三方 SAF 根目录的测试环境单独运行。
+- `duplicateReviewSurvivesRotationAndExportsChoice`：重复导入、旋转、全部跳过、保留两条，以及导出数量和密码一致性。
+- `googleQrImageImportAndAegisExport`：Google 验证器二维码分享导入、相同密钥的冲突确认、Aegis 导出与参数核对。
+- `browserCsvShareConvertAndPreserveFields`：Via、Firefox、Safari 密码 CSV 分享导入和独立接收端校验。
+
+可选原生恢复验收只在隔离模拟器中运行：
+
+```powershell
+adb -s <isolated-serial> shell am instrument -w -e keepassDx true -e class 'takagi.ru.rosettapass.e2e.ReleaseWorkflowTest#keepassDxOpensConvertedDatabase' takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner
+adb -s <isolated-serial> shell am instrument -w -e monicaPackage <test-package> -e class 'takagi.ru.rosettapass.e2e.ReleaseWorkflowTest#monicaRestoresConvertedBackup' takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+KeePassDX 需要安装 `com.kunzisoft.keepass.libre`；测试通过它自己的文件选择器打开 KDBX、输入密码、
+检查账号列表的标题和用户名。Monica 需要已初始化且已解锁的英文测试环境，并使用
+`ModernVisibleLauncherAlias` 启动入口；测试从备份页面恢复加密 ZIP 并确认 2 条成功、0 跳过、0 失败。
+不要将 `monicaPackage` 指向真实密码库。两个测试都不验证实际网站登录，密码精确值由文件测试单独覆盖。
 
 Python 校验依赖 `pykeepass` 和 `pycryptodome`，分别使用 Python CSV/JSON、PyKeePass、
 独立 PBKDF2/AES-GCM 和 ZIP 解析验证产物，不调用 RosettaPass 导入器。

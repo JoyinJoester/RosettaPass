@@ -47,7 +47,7 @@
     <string name="compat_will_export">Ready to convert %1$d items</string>
     <string name="compat_warnings_title">Format compatibility notes</string>
     <string name="export_success_title">Conversion complete</string>
-    <string name="export_success_message">Exported %1$d items as %2$s.</string>
+    <string name="export_success_message">Exported as %2$s; read back %1$d credentials for verification.</string>
     <string name="wipe_success">Staged credentials wiped from memory</string>
 
     <!-- Password dialog -->
