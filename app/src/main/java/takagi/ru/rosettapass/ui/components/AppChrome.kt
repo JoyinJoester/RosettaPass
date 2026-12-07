@@ -47,6 +47,7 @@ fun RosettaTopBar(
                 }
                 Text(
                     text = stringResource(R.string.app_name),
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
