@@ -11,6 +11,20 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class SourceAccountingTest {
+    @Test fun sourceAttachmentAndHistoryCountsIncludeSkippedItems() {
+        val proton = """{"version":"1.0","vaults":{"test":{"name":"test","items":[
+            {"state":1,"files":[{},{}],"data":{"type":"login","metadata":{"name":"synthetic"},"content":{"itemUsername":"u","password":"p"}}},
+            {"state":1,"files":[{}],"data":{"type":"unknown"}},
+            {"state":2,"files":[{}]}
+        ]}}}"""
+        val imported = FormatRegistry.importBytes(proton.toByteArray(), "proton.json", FormatId.PROTON_PASS_JSON)
+        assertEquals(SourceAccounting(3, 1, 2, downgraded = 1, attachments = 4), imported.accounting)
+        assertEquals("p", imported.items.single().password)
+        val bitwarden = """{"encrypted":false,"items":[{"type":99,"name":"unknown","attachments":[{}],"passwordHistory":[{"password":"old"}]}]}"""
+        val skipped = FormatRegistry.importBytes(bitwarden.toByteArray(), "bitwarden.json", FormatId.BITWARDEN_JSON)
+        assertEquals(SourceAccounting(1, 0, 1, attachments = 1, history = 1), skipped.accounting)
+    }
+
     @Test fun sourceCountsIncludeSkippedBrowserAndAuthenticatorRecords() {
         val browser = FormatRegistry.importBytes("url,username,password\nhttps://example.invalid,u,p\nchrome://FirefoxAccounts,internal,p\n".toByteArray(), "firefox.csv", FormatId.FIREFOX_CSV)
         assertEquals(SourceAccounting(2, 1, 1), browser.accounting)

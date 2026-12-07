@@ -73,6 +73,8 @@ object NativeBackupAdapter {
         val items = mutableListOf<VaultItem>()
         val warnings = mutableListOf<String>()
         var row = 0
+        var attachments = 0
+        var downgraded = 0
         for (vaultValue in vaults.values) {
             val vault = vaultValue as? JsonObject ?: throw IllegalArgumentException("Invalid Proton vault")
             val rows = vault["items"] as? JsonArray ?: throw IllegalArgumentException("Missing Proton items")
@@ -81,6 +83,7 @@ object NativeBackupAdapter {
                 row++
                 try {
                     val source = value.jsonObject
+                    attachments += (source["files"] as? JsonArray).orEmpty().size
                     if (source["state"]?.jsonPrimitive?.intOrNull == 2) { warnings += "Proton record $row: trashed item skipped"; continue }
                     require(source["state"]?.jsonPrimitive?.intOrNull in listOf(null, 1))
                     val data = source["data"]!!.jsonObject
@@ -91,6 +94,7 @@ object NativeBackupAdapter {
                     }
                     val meta = data["metadata"]!!.jsonObject
                     val content = (data["content"] as? JsonObject) ?: buildJsonObject { }
+                    val warningsBefore = warnings.size
                     val fields = mutableListOf<CustomField>()
                     for (f in (data["extraFields"] as? JsonArray).orEmpty()) {
                         val field = f.jsonObject
@@ -134,9 +138,11 @@ object NativeBackupAdapter {
                         username = username, password = content.text("password"), urls = (content["urls"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
                         favorite = source["pinned"] == JsonPrimitive(true), customFields = fields, totp = otp, card = card, structuredFields = structured,
                         createdAt = time("createTime"), modifiedAt = time("modifyTime"))
+                    if (warnings.size > warningsBefore) downgraded++
                 } catch (_: Exception) { throw IllegalArgumentException("Invalid Proton Pass record $row") }
             }
         }
-        return VaultBundle(label, FormatId.PROTON_PASS_JSON, items, warnings.distinct(), SourceAccounting(row, items.size, row - items.size))
+        return VaultBundle(label, FormatId.PROTON_PASS_JSON, items, warnings.distinct(),
+            SourceAccounting(row, items.size, row - items.size, downgraded = downgraded, attachments = attachments))
     }
 }

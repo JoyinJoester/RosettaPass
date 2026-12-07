@@ -259,6 +259,7 @@ object BitwardenFormatAdapter {
                 else -> warnings += "Skipped unsupported Bitwarden item type"
             }
             attachmentCount += (obj["attachments"] as? JsonArray).orEmpty().size
+            historyCount += (obj["passwordHistory"] as? JsonArray).orEmpty().size
             if(items.size > before) {
                 accepted++
                 val current = items[before]
@@ -267,7 +268,6 @@ object BitwardenFormatAdapter {
                     current.copy(password = h.str("password").orEmpty(), modifiedAt = h.str("lastUsedDate")?.let(::parseIsoMillis) ?: 0,
                         history = emptyList())
                 }
-                historyCount += history.size
                 items[before] = current.copy(history = history)
             }
         }
