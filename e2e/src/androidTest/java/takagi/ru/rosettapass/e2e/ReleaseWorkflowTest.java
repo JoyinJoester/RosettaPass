@@ -67,12 +67,25 @@ public class ReleaseWorkflowTest {
     private void write(String name,String text) throws Exception { Files.write(new File(documents,name).toPath(),text.getBytes(StandardCharsets.UTF_8)); }
     private void entry(ZipOutputStream z,String name,String text) throws Exception { z.putNextEntry(new ZipEntry(name)); z.write(text.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
     private UiObject2 findTextOrDescription(Pattern pattern) {
-        UiObject2 match=device.findObject(By.text(pattern));
+        // Prefer app controls to same-named system navigation buttons (for example Back).
+        UiObject2 match=device.findObject(By.text(pattern).pkg(APP));
+        if (match == null) match=device.findObject(By.desc(pattern).pkg(APP));
+        if (APP.equals(device.getCurrentPackageName())) return match;
+        if (match == null) match=device.findObject(By.text(pattern));
         return match != null ? match : device.findObject(By.desc(pattern));
+    }
+    private UiObject2 verticalScrollContainer() {
+        // New screens also contain horizontal filter strips; scroll the tall content pane.
+        UiObject2 best=null;
+        for (UiObject2 candidate : device.findObjects(By.scrollable(true))) {
+            if(best == null || candidate.getVisibleBounds().height() > best.getVisibleBounds().height()) best=candidate;
+        }
+        if(best != null) best.setGestureMargin((int)(24 * context.getResources().getDisplayMetrics().density));
+        return best;
     }
     private UiObject2 find(String text) throws Exception {
         Pattern pattern=Pattern.compile(text);
-        BySelector selector=By.text(pattern);
+        BySelector selector=APP.equals(device.getCurrentPackageName()) ? By.text(pattern).pkg(APP) : By.text(pattern);
         UiObject2 obj=device.wait(Until.findObject(selector),2000);
         if(obj==null) obj=findTextOrDescription(pattern);
         if (obj == null && text.equals("Rosetta E2E Receiver")) {
@@ -86,11 +99,16 @@ public class ReleaseWorkflowTest {
         }
         String currentPackage = device.getCurrentPackageName();
         if(obj==null && currentPackage != null && (APP.equals(currentPackage) || currentPackage.endsWith("documentsui"))) {
-            UiObject2 scroll = device.findObject(By.scrollable(true));
+            UiObject2 scroll = verticalScrollContainer();
             if (scroll != null) {
-                scroll.scroll(Direction.UP, 10f);
-                for (int n = 0; n < 12 && (obj = findTextOrDescription(pattern)) == null; n++) {
-                    scroll = device.findObject(By.scrollable(true));
+                for (int n = 0; n < 20; n++) {
+                    obj=findTextOrDescription(pattern);
+                    if(obj != null) return obj;
+                    scroll = verticalScrollContainer();
+                    if (scroll == null || !scroll.scroll(Direction.UP, 0.8f)) break;
+                }
+                for (int n = 0; n < 24 && (obj = findTextOrDescription(pattern)) == null; n++) {
+                    scroll = verticalScrollContainer();
                     if (scroll == null) break;
                     scroll.scroll(Direction.DOWN, 0.65f);
                 }
@@ -109,8 +127,7 @@ public class ReleaseWorkflowTest {
         for(int attempt=0;attempt<3;attempt++) {
             try {
                 device.waitForIdle();
-                UiObject2 description=device.findObject(By.desc(Pattern.compile(text)));
-                UiObject2 target = description != null ? description : find(text);
+                UiObject2 target = find(text);
                 // Selected Compose radio rows may omit ACTION_CLICK while remaining touchable.
                 // Climbing such a row can hit the centre of the entire list instead of its label.
                 if (!APP.equals(target.getApplicationPackage())) {
@@ -118,6 +135,9 @@ public class ReleaseWorkflowTest {
                 }
                 target.click();
                 device.waitForIdle();
+                if(text.equals("Rosetta E2E Receiver") && !device.wait(Until.hasObject(By.pkg("takagi.ru.rosettapass.e2e")),3000)) {
+                    if(attempt < 2) continue;
+                }
                 if(text.equals("清空内存|Wipe RAM")) confirmWipe();
                 if(text.equals("转换并保存|Convert & Save")) reviewExport();
                 return;
@@ -275,6 +295,7 @@ public class ReleaseWorkflowTest {
         UiObject2 template=device.findObject(By.clazz("android.widget.EditText")); assertNotNull(template); template.setText("synthetic-template");
         click("保存映射模板|Save mapping template");
         click("3 · secret: 密码|3 · secret: PASSWORD"); click("忽略|IGNORE");
+        find("删除|Delete");
         UiObject2 savedTemplate=device.wait(Until.findObject(By.text("synthetic-template").clazz("android.widget.TextView")),5000);
         assertNotNull("Saved mapping template",savedTemplate); savedTemplate.click();
         find("3 · secret: 密码|3 · secret: PASSWORD");
@@ -312,20 +333,20 @@ public class ReleaseWorkflowTest {
     @Test public void workflowSettingsAndLanguageSurviveRestart() throws Exception {
         try {
             click("设置|Settings");
-            click("应用语言: .*|App language: .*"); click("English");
-            find("App language: English");
-            click("Share file lifetime: .*"); click("5 min");
-            click("Clear stale task on return: .*"); click("1 min");
+            click("应用语言|App language"); click("English");
+            settingValue("App language", "English");
+            click("Share file lifetime"); click("5 min");
+            click("Clear stale task on return"); click("1 min");
             device.executeShellCommand("am force-stop " + APP);
             device.executeShellCommand("am start -W -n " + APP + "/.MainActivity");
-            click("Settings"); find("App language: English");
-            find("Share file lifetime: 5 min"); find("Clear stale task on return: 1 min");
-            click("App language: English"); click("简体中文");
-            find("应用语言: 简体中文"); find("分享文件有效期: 5 min");
+            click("Settings"); settingValue("App language", "English");
+            settingValue("Share file lifetime", "5 min"); settingValue("Clear stale task on return", "1 min");
+            click("App language"); click("简体中文");
+            settingValue("应用语言", "简体中文"); settingValue("分享文件有效期", "5 min");
         } finally {
-            click("应用语言: .*|App language: .*"); click("跟随系统|System");
-            click("分享文件有效期: .*|Share file lifetime: .*"); click("60 min");
-            click("返回时清理过期任务: .*|Clear stale task on return: .*"); click("关闭|Off");
+            click("应用语言|App language"); click("跟随系统|System");
+            click("分享文件有效期|Share file lifetime"); click("60 min");
+            click("返回时清理过期任务|Clear stale task on return"); click("关闭|Off");
         }
     }
 
@@ -475,13 +496,23 @@ public class ReleaseWorkflowTest {
     }
 
     private void clickSetting(String title) throws Exception {
-        device.waitForIdle();
-        for (UiObject2 label : device.findObjects(By.text(Pattern.compile(title)))) {
-            UiObject2 row = label;
-            while (row != null && !row.isClickable()) row = row.getParent();
-            if (row != null) { row.click(); device.waitForIdle(); return; }
+        find(title);
+        for (UiObject2 label : device.findObjects(By.text(Pattern.compile(title)).pkg(APP))) {
+            UiObject2 row=label;
+            while(row != null && !row.isClickable() && !row.isScrollable()) row=row.getParent();
+            if(row != null && row.isClickable() && row.getVisibleBounds().height() < device.getDisplayHeight()/2) {
+                row.click(); device.waitForIdle(); return;
+            }
         }
         fail("Clickable setting missing: " + title);
+    }
+
+    private void settingValue(String title, String expected) throws Exception {
+        UiObject2 row=find(title);
+        while(row != null && !row.isClickable() && !row.isScrollable()) row=row.getParent();
+        assertNotNull("Setting row: " + title,row);
+        assertTrue("Setting value for " + title + ": " + expected,
+            row.hasObject(By.text(expected)));
     }
 
     @Test public void nativeDownloadsPickerImportsAndSavesExactCredentials() throws Exception {
@@ -703,7 +734,7 @@ public class ReleaseWorkflowTest {
 
     @Test public void selectionIncomingShareRotationAndWipe() throws Exception {
         pick("edge.csv",false); selected(2);
-        click("查看并勾选|Inspect & Select"); click("全不选|Clear Selection");
+        click("查看并勾选|Inspect & Select"); click("取消筛选结果|Clear visible");
         find("已选 0 / 共 2 项|0 of 2 selected");
         UiObject2 search=device.findObject(By.clazz("android.widget.EditText")); search.setText("Second");
         click("Second Login"); find("已选 1 / 共 2 项|1 of 2 selected");

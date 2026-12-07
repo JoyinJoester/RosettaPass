@@ -29,7 +29,7 @@ class AppearancePreviewTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 1.5f else 1f)) {
                 RosettaPassTheme(appearance = settings) {
                     Scaffold(Modifier.fillMaxSize().testTag("appearance_preview"),
-                        bottomBar = { RosettaNavigation(2) {} }) { padding ->
+                        bottomBar = { RosettaNavigation(2, onSelectTab = {}) }) { padding ->
                         SettingsScreen(settings, { settings = settings.copy(mode = it) },
                             { settings = settings.copy(palette = it) },
                             { settings = settings.copy(pureBlack = it) }, { settings = AppearanceConfig() },
@@ -55,12 +55,12 @@ class AppearancePreviewTest {
             File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         capture("light-ocean")
-        compose.onNodeWithTag("open_theme").performClick()
+        compose.onNodeWithTag("open_theme").performScrollTo().performClick()
         compose.onNodeWithTag("mode_DARK").performScrollTo().performClick()
         compose.onNodeWithTag("pure_black").performScrollTo().performClick()
         capture("dark-oled", "appearance_sheet")
         compose.onNodeWithTag("close_appearance_sheet").performScrollTo().performClick()
-        compose.onNodeWithTag("open_palette").performClick()
+        compose.onNodeWithTag("open_palette").performScrollTo().performClick()
         compose.onNodeWithTag("palette_SUNSET_ORANGE").performScrollTo().performClick()
         capture("palette-gallery")
         compose.onNodeWithTag("palette_list").performScrollToNode(hasTestTag("palette_GREY_STYLE"))
@@ -74,7 +74,7 @@ class AppearancePreviewTest {
         capture("more-palettes")
         compose.runOnIdle { large = true }
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
-        compose.onNodeWithTag("open_theme").performClick()
+        compose.onNodeWithTag("open_theme").performScrollTo().performClick()
         compose.onNodeWithTag("mode_LIGHT").performScrollTo().performClick().assertIsSelected()
         capture("large-text", "appearance_sheet")
         compose.onNodeWithTag("close_appearance_sheet").performScrollTo().performClick()
