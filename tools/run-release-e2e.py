@@ -44,13 +44,14 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     methods = COMMON + (SAF if args.suite == "all" else [])
     prefix = [args.adb, "-s", args.serial]
-    result = subprocess.run(prefix + [
-        "shell", "am", "instrument", "-w", "-e", "class",
-        ",".join("takagi.ru.rosettapass.e2e.ReleaseWorkflowTest#" + method for method in methods),
-        "takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner",
-    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
-    (args.output / "instrumentation.log").write_bytes(result.stdout)
-    text = result.stdout.decode("utf-8", errors="replace")
+    log_path = args.output / "instrumentation.log"
+    with log_path.open("wb") as log:
+        result = subprocess.run(prefix + [
+            "shell", "am", "instrument", "-w", "-e", "class",
+            ",".join("takagi.ru.rosettapass.e2e.ReleaseWorkflowTest#" + method for method in methods),
+            "takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner",
+        ], stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+    text = log_path.read_text(encoding="utf-8", errors="replace")
     print(text)
     crashes = subprocess.run(prefix + ["logcat", "-b", "crash", "-d"], capture_output=True, timeout=30)
     (args.output / "crashes.log").write_bytes(crashes.stdout)

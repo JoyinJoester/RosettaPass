@@ -58,7 +58,8 @@ class ConverterUiTest {
                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
                         Scaffold(Modifier.width(if (large) 320.dp else 400.dp)
                             .height(if (large) 640.dp else 800.dp).testTag("showcase"),
-                            topBar = { RosettaTopBar(onOpenSettings = {}) }, bottomBar = { RosettaNavigation(tab, onSelectTab = { tab = it }) }) { padding ->
+                            topBar = { RosettaTopBar(stagedCount = state.items.size, isDirty = state.dirty, onOpenSettings = {}) },
+                            bottomBar = { RosettaNavigation(tab, stagedCount = state.items.size, onSelectTab = { tab = it }) }) { padding ->
                             if (tab == 1) FormatsGuideScreen(Modifier.padding(padding)) else ConverterScreen(
                                 state, ui, onImportCxf = { cxfImports++ }, onPickFile = ::load,
                                 onSelectImportOverride = { ui = ui.copy(selectedImportOverride = it) },
@@ -107,6 +108,9 @@ class ConverterUiTest {
         screenshot("convert-light")
         compose.runOnIdle { dark = true }
         screenshot("convert-dark")
+        compose.runOnIdle { dark = false; large = true }
+        compose.onNodeWithText("转换并保存").assertIsDisplayed().assertIsEnabled()
+        screenshot("convert-large-text")
     }
 
     @Test fun guideFiltersDetailsAndLargeTextLayout() {

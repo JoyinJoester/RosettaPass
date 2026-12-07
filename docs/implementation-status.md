@@ -45,10 +45,11 @@
 并使用固定版本的 Bitwarden 官方解析器、PyKeePass 和独立 ZIP/JSON 验证。
 所有密码、OTP、附件与账号样本均为合成数据；正式发布签名未配置。
 
-远端基线 [CI 47770419645](https://github.com/JoyinJoester/RosettaPass/actions/runs/47770419645)：
+远端基线 [CI 47778862486](https://github.com/JoyinJoester/RosettaPass/actions/runs/47778862486)：
 构建/JVM/lint/官方解析器/独立附件检查通过，API 32 与 API 35 debug 设备测试通过；
-release API 32 有 13/19 项失败，API 35 有 7/19 项失败。失败包括滚动定位、同名系统返回键、旧选择标签、设置/模板定位与分享面板点击。
-这些失败仍需在修正自动化及新 UI 集成后重新运行，不能视为验收通过。
+release API 32 有 12/19 项失败，API 35 有 10/19 项失败。大多为滚动后未点击到按钮、控件被裁切、设置切换时序，以及目标格式选择未生效。
+已据失败 XML 修复滚动稳定性和可见控件定位；新自动化在 MuMu 320dp 的编辑、外观/DPI 与下载三项通过。
+云端尚需重跑，不能视为完整验收通过。首轮 UI 已被用户否定，正在由新的 Claude Code 会话重新设计真正的 M3E 界面。
 首次云端运行暴露的旧 SDK `tools` 包和测试模块 SDK 版本不一致问题已修正，不依赖本机 SDK 缓存。
 
 本地证据：

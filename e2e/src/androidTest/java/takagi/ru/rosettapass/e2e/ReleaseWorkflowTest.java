@@ -68,11 +68,17 @@ public class ReleaseWorkflowTest {
     private void entry(ZipOutputStream z,String name,String text) throws Exception { z.putNextEntry(new ZipEntry(name)); z.write(text.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
     private UiObject2 findTextOrDescription(Pattern pattern) {
         // Prefer app controls to same-named system navigation buttons (for example Back).
-        UiObject2 match=device.findObject(By.text(pattern).pkg(APP));
-        if (match == null) match=device.findObject(By.desc(pattern).pkg(APP));
+        UiObject2 match=visibleMatch(device.findObject(By.text(pattern).pkg(APP)));
+        if (match == null) match=visibleMatch(device.findObject(By.desc(pattern).pkg(APP)));
         if (APP.equals(device.getCurrentPackageName())) return match;
-        if (match == null) match=device.findObject(By.text(pattern));
-        return match != null ? match : device.findObject(By.desc(pattern));
+        if (match == null) match=visibleMatch(device.findObject(By.text(pattern)));
+        return match != null ? match : visibleMatch(device.findObject(By.desc(pattern)));
+    }
+    private UiObject2 visibleMatch(UiObject2 match) {
+        // A sliver of a clipped label can exist in the accessibility tree without being tappable.
+        if(match == null) return null;
+        try { return match.getVisibleBounds().height() >= 8 * context.getResources().getDisplayMetrics().density ? match : null; }
+        catch(StaleObjectException movingContent) { return null; }
     }
     private UiObject2 verticalScrollContainer() {
         // New screens also contain horizontal filter strips; scroll the tall content pane.
@@ -83,10 +89,42 @@ public class ReleaseWorkflowTest {
         if(best != null) best.setGestureMargin((int)(24 * context.getResources().getDisplayMetrics().density));
         return best;
     }
+    private String visibleContent(UiObject2 container) {
+        StringBuilder value=new StringBuilder();
+        try {
+            for(UiObject2 child:container.findObjects(By.clazz(Pattern.compile(".*")))) {
+                android.graphics.Rect bounds=child.getVisibleBounds();
+                if(!bounds.isEmpty()) value.append(child.getText()).append(child.getContentDescription()).append(bounds);
+            }
+        } catch(StaleObjectException movingContent) {
+            // A replaced node means the viewport changed while the snapshot was being read.
+            return "moving:" + android.os.SystemClock.uptimeMillis();
+        }
+        return value.toString();
+    }
+    private boolean scrollContent(UiObject2 container, Direction direction) {
+        // Compose on MuMu may move without emitting TYPE_VIEW_SCROLLED. Check the visible
+        // content after a slow swipe instead of treating a missing event as the list end.
+        String before=visibleContent(container);
+        for(int attempt=0;attempt<2;attempt++) {
+            android.graphics.Rect bounds=container.getVisibleBounds();
+            int inset=Math.max(24, bounds.height()/6);
+            int start=direction==Direction.UP ? bounds.top+inset : bounds.bottom-inset;
+            int end=direction==Direction.UP ? bounds.bottom-inset : bounds.top+inset;
+            device.swipe(bounds.centerX(),start,bounds.centerX(),end,100);
+            // UiAutomator's idle signal can precede the end of Compose's inertial scroll.
+            android.os.SystemClock.sleep(400);
+            device.waitForIdle();
+            container=verticalScrollContainer();
+            if(container==null) return false;
+            if(!before.equals(visibleContent(container))) return true;
+        }
+        return false;
+    }
     private UiObject2 find(String text) throws Exception {
         Pattern pattern=Pattern.compile(text);
         BySelector selector=APP.equals(device.getCurrentPackageName()) ? By.text(pattern).pkg(APP) : By.text(pattern);
-        UiObject2 obj=device.wait(Until.findObject(selector),2000);
+        UiObject2 obj=visibleMatch(device.wait(Until.findObject(selector),2000));
         if(obj==null) obj=findTextOrDescription(pattern);
         if (obj == null && text.equals("Rosetta E2E Receiver")) {
             // A fresh Android sharesheet may initially show only its first row of apps.
@@ -105,16 +143,15 @@ public class ReleaseWorkflowTest {
                     obj=findTextOrDescription(pattern);
                     if(obj != null) return obj;
                     scroll = verticalScrollContainer();
-                    if (scroll == null || !scroll.scroll(Direction.UP, 0.8f)) break;
+                    if (scroll == null || !scrollContent(scroll, Direction.UP)) break;
                 }
                 for (int n = 0; n < 24 && (obj = findTextOrDescription(pattern)) == null; n++) {
                     scroll = verticalScrollContainer();
-                    if (scroll == null) break;
-                    scroll.scroll(Direction.DOWN, 0.65f);
+                    if (scroll == null || !scrollContent(scroll, Direction.DOWN)) break;
                 }
             }
         }
-        if(obj==null) obj=device.wait(Until.findObject(selector),5000);
+        if(obj==null) obj=visibleMatch(device.wait(Until.findObject(selector),5000));
         if(obj==null) obj=findTextOrDescription(pattern);
         if(obj==null) {
             device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure.xml"));
@@ -128,9 +165,12 @@ public class ReleaseWorkflowTest {
             try {
                 device.waitForIdle();
                 UiObject2 target = find(text);
-                // Selected Compose radio rows may omit ACTION_CLICK while remaining touchable.
-                // Climbing such a row can hit the centre of the entire list instead of its label.
-                if (!APP.equals(target.getApplicationPackage())) {
+                if (APP.equals(target.getApplicationPackage())) {
+                    UiObject2 row=target;
+                    while(!row.isClickable() && !row.isScrollable() && row.getParent()!=null) row=row.getParent();
+                    // Use the control's centre, but never climb into the entire scroll pane.
+                    if(row.isClickable() && row.getVisibleBounds().height()<device.getDisplayHeight()/2) target=row;
+                } else {
                     while (!target.isClickable() && target.getParent() != null) target = target.getParent();
                 }
                 target.click();
@@ -190,7 +230,11 @@ public class ReleaseWorkflowTest {
         change.click();
         UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
         assertNotNull(field); field.setText(search);
-        click(label);
+        for(int attempt=0;attempt<3;attempt++) {
+            click(label);
+            if(device.wait(Until.gone(By.text(Pattern.compile("选择导出格式|Choose an export format"))),1500)) return;
+        }
+        fail("Destination format selection did not close the chooser: " + label);
     }
     private void encrypt() throws Exception {
         List<UiObject2> fields=device.wait(Until.findObjects(By.clazz("android.widget.EditText")),5000);
@@ -442,7 +486,8 @@ public class ReleaseWorkflowTest {
         write("large.csv", csv.toString());
         long started = android.os.SystemClock.elapsedRealtime();
         sendFixture("large.csv");
-        assertTrue("10k import", device.wait(Until.hasObject(By.text(Pattern.compile("已选 10000 / 共 10000 项|10000 of 10000 selected"))), 60000));
+        assertTrue("10k import ready", device.wait(Until.hasObject(By.text(Pattern.compile("已准备好转换 10000 项|Ready to convert 10000 items"))), 60000));
+        selected(10000);
         long imported = android.os.SystemClock.elapsedRealtime();
         target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
         File output = share ? shareOutput() : save("large-output.json", false);
