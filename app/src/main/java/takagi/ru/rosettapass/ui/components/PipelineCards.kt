@@ -1,63 +1,114 @@
 package takagi.ru.rosettapass.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.graphics.shapes.RoundedPolygon
 import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.ItemType
 import takagi.ru.rosettapass.state.ImportQueueFile
 import takagi.ru.rosettapass.state.QueueStatus
 import takagi.ru.rosettapass.state.StagingRepository
-import takagi.ru.rosettapass.ui.icons.rounded.*
+import takagi.ru.rosettapass.ui.icons.rounded.Checklist
+import takagi.ru.rosettapass.ui.icons.rounded.DeleteSweep
+import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
+import takagi.ru.rosettapass.ui.icons.rounded.Layers
+import takagi.ru.rosettapass.ui.icons.rounded.QrCode2
+import takagi.ru.rosettapass.ui.icons.rounded.SwapHoriz
+import takagi.ru.rosettapass.ui.icons.rounded.TableChart
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        modifier = modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.titleSmallEmphasized,
+        color = MaterialTheme.colorScheme.primary
     )
 }
 
-@Composable
-fun ToolIcon(icon: ImageVector, modifier: Modifier = Modifier, prominent: Boolean = false) {
-    WorkbenchIconBox(
-        icon = icon,
-        modifier = modifier,
-        containerColor = if (prominent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = if (prominent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-        shape = RoundedCornerShape(13.dp),
-        sizeDp = 42
-    )
-}
-
-/** One whole row is a touch target; subtitles wrap at large font sizes. */
+/**
+ * Tactile Material 3 Expressive segmented row with polygon icon morphing on press/highlight.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ToolRow(
     title: String,
@@ -67,153 +118,82 @@ fun ToolRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     prominent: Boolean = false,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    polygon: RoundedPolygon = MaterialShapes.Cookie4Sided,
+    activePolygon: RoundedPolygon = MaterialShapes.Circle,
+    index: Int = 0,
+    count: Int = 1,
     badge: String? = null,
     trailing: @Composable (() -> Unit)? = null
 ) {
-    Surface(
+    val containerColor = if (prominent) MaterialTheme.colorScheme.primaryContainer
+    else MaterialTheme.colorScheme.surfaceContainerLow
+    val contentColor = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer
+    else MaterialTheme.colorScheme.onSurface
+
+    SegmentedListItem(
         onClick = onClick,
         enabled = enabled,
-        shape = shape,
-        color = if (prominent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { role = Role.Button }
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ToolIcon(icon, prominent = prominent)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f, fill = false)
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            supportingContentColor = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        modifier = modifier.fillMaxWidth(),
+        leadingContent = {
+            ExpressiveShapeIcon(
+                icon = icon,
+                restingShape = polygon,
+                activeShape = activePolygon,
+                active = prominent,
+                containerColor = if (prominent) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (prominent) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSecondaryContainer,
+                size = 44.dp
+            )
+        },
+        supportingContent = if (subtitle.isNotEmpty()) {
+            { Text(text = subtitle, style = MaterialTheme.typography.bodySmall) }
+        } else null,
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!badge.isNullOrBlank()) {
+                    MetaPill(
+                        text = badge,
+                        mono = true,
+                        containerColor = if (prominent) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.primary
                     )
-                    if (!badge.isNullOrBlank()) {
-                        MetaPill(
-                            text = badge,
-                            mono = true,
-                            containerColor = if (prominent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.primary
-                        )
-                    }
                 }
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                if (trailing != null) {
+                    trailing()
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            if (trailing != null) {
-                trailing()
-            } else {
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ImportPanel(
-    isBusy: Boolean,
-    isZh: Boolean,
-    selectedOverride: FormatId?,
-    onSelectOverride: (FormatId?) -> Unit,
-    onImportCxf: () -> Unit,
-    onPickFile: () -> Unit,
-    includeCxfRow: Boolean = false
-) {
-    var showFormats by rememberSaveable { mutableStateOf(false) }
-    val rowCount = if (includeCxfRow) 3 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        ToolRow(
-            title = stringResource(R.string.action_pick_file),
-            subtitle = stringResource(R.string.action_pick_file_sub),
-            icon = Icons.Rounded.FolderOpen,
-            onClick = onPickFile,
-            enabled = !isBusy,
-            prominent = true,
-            shape = groupedItemShape(0, rowCount)
-        )
-        if (includeCxfRow) {
-            ToolRow(
-                title = stringResource(R.string.action_cxf_import),
-                subtitle = stringResource(R.string.action_cxf_import_sub),
-                icon = Icons.Rounded.SwapHoriz,
-                onClick = onImportCxf,
-                enabled = !isBusy,
-                shape = groupedItemShape(1, rowCount)
+        },
+        content = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMediumEmphasized
             )
         }
-        Surface(
-            onClick = { showFormats = true },
-            enabled = !isBusy,
-            shape = groupedItemShape(rowCount - 1, rowCount),
-            color = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.Tune,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(R.string.import_format),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                MetaPill(
-                    text = selectedOverride?.shortBadge ?: stringResource(R.string.auto_detect_format),
-                    mono = selectedOverride != null,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Icon(
-                    Icons.Rounded.ArrowDropDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-    if (showFormats) {
-        FormatPickerSheet(
-            selected = selectedOverride,
-            isZh = isZh,
-            importing = true,
-            onSelect = { onSelectOverride(it); showFormats = false },
-            onDismiss = { showFormats = false }
-        )
-    }
+    )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ImportQueueCard(
     queue: List<ImportQueueFile>,
@@ -226,46 +206,41 @@ fun ImportQueueCard(
     val doneCount = queue.count { it.status == QueueStatus.DONE }
     val failedCount = queue.count { it.status == QueueStatus.FAILED }
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            1.dp,
-            if (failedCount > 0) MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        )
+        border = if (failedCount > 0) BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)) else null
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.dp)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    Icons.Rounded.Layers,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                ExpressiveShapeIcon(
+                    icon = Icons.Rounded.Layers,
+                    restingShape = MaterialShapes.Cookie6Sided,
+                    active = isBusy,
+                    size = 38.dp
                 )
                 Text(
                     text = if (isZh) "文件队列" else "File queue",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     modifier = Modifier.weight(1f)
                 )
-                MetaPill(
-                    text = "$doneCount/${queue.size}",
-                    mono = true,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                Text(
+                    text = "$doneCount / ${queue.size}",
+                    style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                queue.forEach { file ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                queue.forEachIndexed { idx, file ->
                     val statusLabel = when (file.status) {
                         QueueStatus.WAITING -> if (isZh) "等待" else "Waiting"
                         QueueStatus.ACTIVE -> if (isZh) "处理中" else "Processing"
@@ -286,13 +261,13 @@ fun ImportQueueCard(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = groupedItemShape(idx, queue.size),
                         color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
@@ -302,7 +277,7 @@ fun ImportQueueCard(
                             ) {
                                 Text(
                                     text = file.label,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -337,8 +312,8 @@ fun ImportQueueCard(
                 FilledTonalButton(
                     onClick = onResumeQueue,
                     enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isZh) "继续队列" else "Resume queue")
                 }
@@ -347,184 +322,349 @@ fun ImportQueueCard(
     }
 }
 
+/**
+ * Sculptural Material 3 Expressive Source -> Target Translation Bridge Card.
+ * Unifies loaded sources and target format into a single expressive flow with a live morphing
+ * connector node in between.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun LoadedSourceCard(
+fun TranslationBridgeCard(
     sources: List<StagingRepository.SourceMeta>,
+    selectedTarget: FormatId,
+    isDirty: Boolean,
     isBusy: Boolean,
     isZh: Boolean,
     onAppendCxf: () -> Unit,
     onAppendFile: () -> Unit,
     onWipeAll: () -> Unit,
+    onSelectTarget: (FormatId) -> Unit,
     onAppendQr: (() -> Unit)? = null,
     onAppendCsv: (() -> Unit)? = null
 ) {
     var showAdd by remember { mutableStateOf(false) }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    var showTargetPicker by rememberSaveable { mutableStateOf(false) }
+    var targetChangeCount by remember { mutableStateOf(0) }
+    val bridgeRotation by animateFloatAsState(
+        targetValue = targetChangeCount * 180f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "bridgeConnectorRotation"
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        // SOURCE SURFACE (top half of the translation bridge)
+        Surface(
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp, bottomStart = 12.dp, bottomEnd = 12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            sources.forEachIndexed { index, src ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Column(
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.step_source),
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (isDirty) {
+                        Text(
+                            text = if (isZh) "未保存" else "Unsaved",
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                 }
-                val count = src.accounting
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        WorkbenchIconBox(icon = src.format.icon(), sizeDp = 40)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = src.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = src.format.displayName(isZh),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
+
+                sources.forEachIndexed { index, src ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
+                    val count = src.accounting
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            ExpressiveShapeIcon(
+                                icon = src.format.icon(),
+                                restingShape = src.format.restingPolygon(),
+                                activeShape = src.format.activePolygon(),
+                                active = false,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                size = 44.dp
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = src.label,
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = src.format.displayName(isZh),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
                                 text = "${src.count}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                style = MaterialTheme.typography.headlineSmallEmphasized,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        // Calm, readable inline accounting summary (no pill soup!)
+                        val summaryParts = buildList {
+                            if (count.complete) {
+                                add(if (isZh) "来源 ${count.total}" else "Source ${count.total}")
+                                add(if (isZh) "导入 ${count.imported}" else "Imported ${count.imported}")
+                                if (count.skipped > 0) add(if (isZh) "跳过 ${count.skipped}" else "Skipped ${count.skipped}")
+                                if (count.downgraded > 0) add(if (isZh) "降级 ${count.downgraded}" else "Partial ${count.downgraded}")
+                            } else {
+                                add(if (isZh) "已导入 ${count.imported} · 核算不完整" else "Imported ${count.imported} · Incomplete count")
+                            }
+                            if (count.attachments > 0) add(if (isZh) "附件 ${count.attachments}" else "Files ${count.attachments}")
+                            if (count.history > 0) add(if (isZh) "历史 ${count.history}" else "History ${count.history}")
+                        }.joinToString("  ·  ")
+
+                        Text(
+                            text = summaryParts,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!count.complete || count.skipped > 0) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
+                    }
+                }
+
+                // Wrap-safe action row: never breaks "清空内存" into vertical lines at 1.5x font scale
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box {
+                        FilledTonalButton(
+                            onClick = { showAdd = true },
+                            enabled = !isBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_append_source),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        DropdownMenu(expanded = showAdd, onDismissRequest = { showAdd = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_pick_file)) },
+                                leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(20.dp)) },
+                                onClick = { showAdd = false; onAppendFile() }
+                            )
+                            if (onAppendQr != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.qr_import)) },
+                                    leadingIcon = { Icon(Icons.Rounded.QrCode2, null, Modifier.size(20.dp)) },
+                                    onClick = { showAdd = false; onAppendQr() }
+                                )
+                            }
+                            if (onAppendCsv != null) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isZh) "自定义 CSV 映射导入" else "Import with CSV mapping") },
+                                    leadingIcon = { Icon(Icons.Rounded.TableChart, null, Modifier.size(20.dp)) },
+                                    onClick = { showAdd = false; onAppendCsv() }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_cxf_import)) },
+                                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(20.dp)) },
+                                onClick = { showAdd = false; onAppendCxf() }
                             )
                         }
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    TextButton(
+                        onClick = onWipeAll,
+                        enabled = !isBusy,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
-                        if (count.complete) {
-                            MetaPill(
-                                text = if (isZh) "来源 ${count.total}" else "Source ${count.total}",
-                                mono = true
-                            )
-                            MetaPill(
-                                text = if (isZh) "导入 ${count.imported}" else "Imported ${count.imported}",
-                                mono = true,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            if (count.skipped > 0) {
-                                MetaPill(
-                                    text = if (isZh) "跳过 ${count.skipped}" else "Skipped ${count.skipped}",
-                                    mono = true,
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                            if (count.downgraded > 0) {
-                                MetaPill(
-                                    text = if (isZh) "降级 ${count.downgraded}" else "Partial ${count.downgraded}",
-                                    mono = true,
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            }
-                        } else {
-                            MetaPill(
-                                text = if (isZh) "已导入 ${count.imported} · 核算不完整" else "Imported ${count.imported} · Incomplete count",
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                icon = Icons.Rounded.Info
-                            )
-                        }
-                        if (count.attachments > 0) {
-                            MetaPill(
-                                text = if (isZh) "附件 ${count.attachments}" else "Attachments ${count.attachments}",
-                                mono = true
-                            )
-                        }
-                        if (count.history > 0) {
-                            MetaPill(
-                                text = if (isZh) "历史 ${count.history}" else "History ${count.history}",
-                                mono = true
-                            )
-                        }
+                        Icon(
+                            Icons.Rounded.DeleteSweep,
+                            contentDescription = stringResource(R.string.action_clear_staging),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_clear_staging),
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
+        }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // EXPRESSIVE BRIDGE CONNECTOR NODE (overlapping halo between Source and Target halves)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .zIndex(2f),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .requiredSize(46.dp)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box {
-                    FilledTonalButton(
-                        onClick = { showAdd = true },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                MorphingShapeContainer(
+                    restingShape = MaterialShapes.Cookie9Sided,
+                    activeShape = MaterialShapes.SoftBurst,
+                    active = targetChangeCount % 2 == 1,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    size = 38.dp,
+                    activeRotationDegrees = 45f,
+                    modifier = Modifier.graphicsLayer { rotationZ = bridgeRotation }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+
+        // TARGET DESTINATION SURFACE (bottom half of the translation bridge — press-morphing!)
+        ExpressiveSurface(
+            onClick = { showTargetPicker = true },
+            enabled = !isBusy,
+            restingRadius = 28.dp,
+            pressedRadius = 16.dp,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            pressedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) { pressed ->
+            Column(
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.step_target),
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_append_source))
-                    }
-                    DropdownMenu(expanded = showAdd, onDismissRequest = { showAdd = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_pick_file)) },
-                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(20.dp)) },
-                            onClick = { showAdd = false; onAppendFile() }
-                        )
-                        if (onAppendQr != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.qr_import)) },
-                                leadingIcon = { Icon(Icons.Rounded.QrCode2, null, Modifier.size(20.dp)) },
-                                onClick = { showAdd = false; onAppendQr() }
+                        if (selectedTarget.requiresPasswordOnExport) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
-                        if (onAppendCsv != null) {
-                            DropdownMenuItem(
-                                text = { Text(if (isZh) "自定义 CSV 映射导入" else "Import with CSV mapping") },
-                                leadingIcon = { Icon(Icons.Rounded.TableChart, null, Modifier.size(20.dp)) },
-                                onClick = { showAdd = false; onAppendCsv() }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_cxf_import)) },
-                            leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(20.dp)) },
-                            onClick = { showAdd = false; onAppendCxf() }
+                        Text(
+                            text = ".${selectedTarget.defaultExtension}",
+                            style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     }
                 }
 
-                TextButton(
-                    onClick = onWipeAll,
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(
-                        Icons.Rounded.DeleteSweep,
-                        contentDescription = stringResource(R.string.action_clear_staging),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_clear_staging))
+                val targetSlideSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+                val targetFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                AnimatedContent(
+                    targetState = selectedTarget,
+                    transitionSpec = {
+                        (slideInVertically(targetSlideSpec) { it / 3 } +
+                            fadeIn(targetFadeSpec)) togetherWith
+                            (slideOutVertically(targetSlideSpec) { -it / 3 } +
+                                fadeOut(targetFadeSpec))
+                    },
+                    label = "targetFormatSwitch"
+                ) { target ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        ExpressiveShapeIcon(
+                            icon = target.icon(),
+                            restingShape = target.restingPolygon(),
+                            activeShape = target.activePolygon(),
+                            active = pressed,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            size = 46.dp
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = target.displayName(isZh),
+                                style = MaterialTheme.typography.titleMediumEmphasized
+                            )
+                            Text(
+                                text = target.notes(isZh),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = stringResource(R.string.change_output_format),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
         }
     }
+
+    if (showTargetPicker) {
+        FormatPickerSheet(
+            selected = selectedTarget,
+            isZh = isZh,
+            importing = false,
+            onSelect = { picked ->
+                picked?.let {
+                    if (it != selectedTarget) targetChangeCount++
+                    onSelectTarget(it)
+                }
+                showTargetPicker = false
+            },
+            onDismiss = { showTargetPicker = false }
+        )
+    }
 }
 
+/**
+ * Expressive Selection & Vault Breakdown Card with M3 Expressive LinearWavyProgressIndicator.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun InspectSummaryCard(
     staging: StagingRepository.StagingState,
@@ -532,31 +672,44 @@ fun InspectSummaryCard(
 ) {
     val total = staging.items.size
     val selected = staging.selectedIds.size
-    val progress = if (total > 0) selected.toFloat() / total.toFloat() else 0f
+    val targetProgress = if (total > 0) selected.toFloat() / total.toFloat() else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "selectionProgress"
+    )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ExpressiveSurface(
             onClick = onOpenInspector,
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { role = Role.Button }
-        ) {
+            restingRadius = 28.dp,
+            pressedRadius = 16.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            pressedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) { pressed ->
             Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    ToolIcon(Icons.Rounded.Checklist)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveShapeIcon(
+                        icon = Icons.Rounded.Checklist,
+                        restingShape = MaterialShapes.Cookie6Sided,
+                        activeShape = MaterialShapes.SoftBurst,
+                        active = pressed,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        size = 44.dp
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(R.string.action_inspect_items),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMediumEmphasized
                         )
                         Text(
                             text = stringResource(R.string.selected_summary, selected, total),
@@ -571,19 +724,17 @@ fun InspectSummaryCard(
                     )
                 }
 
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
+                // True Material 3 Expressive Wavy Progress Indicator
+                LinearWavyProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 )
 
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ItemType.entries.forEach { type ->
                         val count = staging.items.count {
@@ -593,13 +744,13 @@ fun InspectSummaryCard(
                         }
                         if (count > 0) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Row(
-                                    Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         type.icon(),
@@ -609,15 +760,12 @@ fun InspectSummaryCard(
                                     )
                                     Text(
                                         text = stringResource(type.labelRes()),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "$count",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
+                                        style = MaterialTheme.typography.labelMediumEmphasized,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -646,46 +794,7 @@ fun ItemType.labelRes(): Int = when (this) {
     ItemType.LICENSE -> R.string.type_license
 }
 
-@Composable
-fun TargetSelectorSection(
-    selectedTarget: FormatId,
-    isZh: Boolean,
-    onSelectTarget: (FormatId) -> Unit,
-    enabled: Boolean = true
-) {
-    var showFormats by rememberSaveable { mutableStateOf(false) }
-    val badges = buildList {
-        add(".${selectedTarget.defaultExtension}")
-        if (selectedTarget.requiresPasswordOnExport) add(if (isZh) "加密" else "Encrypted")
-    }.joinToString(" · ")
-    ToolRow(
-        title = selectedTarget.displayName(isZh),
-        subtitle = stringResource(R.string.change_output_format),
-        icon = selectedTarget.icon(),
-        onClick = { showFormats = true },
-        enabled = enabled,
-        prominent = true,
-        badge = badges,
-        trailing = {
-            Icon(
-                Icons.Rounded.ArrowDropDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        }
-    )
-    if (showFormats) {
-        FormatPickerSheet(
-            selected = selectedTarget,
-            isZh = isZh,
-            importing = false,
-            onSelect = { it?.let(onSelectTarget); showFormats = false },
-            onDismiss = { showFormats = false }
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FormatPickerSheet(
     selected: FormatId?,
@@ -723,6 +832,7 @@ fun FormatPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         contentWindowInsets = { WindowInsets.safeDrawing }
     ) {
         Column(
@@ -733,8 +843,8 @@ fun FormatPickerSheet(
         ) {
             Text(
                 text = stringResource(if (importing) R.string.choose_import_format else R.string.choose_output_format),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 12.dp)
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                modifier = Modifier.padding(bottom = 14.dp)
             )
             FormatSearchField(query, { query = it })
             if (availableGroups.size > 1 && query.isBlank()) {
@@ -745,7 +855,7 @@ fun FormatPickerSheet(
                             selected = activeGroup == null,
                             onClick = { activeGroup = null },
                             label = { Text(stringResource(R.string.type_all)) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = CircleShape
                         )
                     }
                     items(availableGroups) { group ->
@@ -754,27 +864,30 @@ fun FormatPickerSheet(
                             onClick = { activeGroup = if (activeGroup == group) null else group },
                             leadingIcon = { Icon(group.icon(), null, Modifier.size(16.dp)) },
                             label = { Text(group.title(isZh)) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = CircleShape
                         )
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 contentPadding = PaddingValues(bottom = 28.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 if (importing && query.isBlank() && activeGroup == null && allowedFormats == null) {
                     item(key = "auto_detect") {
-                        CompactFormatPickRow(
+                        ExpressiveFormatPickRow(
                             title = stringResource(R.string.auto_detect_format),
                             subtitle = stringResource(R.string.auto_detect_hint),
                             icon = Icons.Rounded.Search,
+                            polygon = MaterialShapes.Sunny,
+                            activePolygon = MaterialShapes.SoftBurst,
                             badge = null,
                             encrypted = false,
                             selected = selected == null,
-                            shape = RoundedCornerShape(20.dp),
+                            index = 0,
+                            count = 1,
                             onClick = { onSelect(null) }
                         )
                         Spacer(Modifier.height(12.dp))
@@ -795,21 +908,24 @@ fun FormatPickerSheet(
                             item(key = "header_${group.name}") {
                                 Text(
                                     text = group.title(isZh),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.titleSmallEmphasized,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 6.dp)
+                                    modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp)
                                 )
                             }
                         }
                         itemsIndexed(groupFormats, key = { _, format -> format.name }) { index, format ->
-                            CompactFormatPickRow(
+                            ExpressiveFormatPickRow(
                                 title = format.displayName(isZh),
                                 subtitle = format.notes(isZh),
                                 icon = format.icon(),
+                                polygon = format.restingPolygon(),
+                                activePolygon = format.activePolygon(),
                                 badge = ".${format.defaultExtension}",
                                 encrypted = format.requiresPasswordOnExport,
                                 selected = selected == format,
-                                shape = groupedItemShape(index, groupFormats.size),
+                                index = index,
+                                count = groupFormats.size,
                                 onClick = { onSelect(format) }
                             )
                         }
@@ -820,86 +936,92 @@ fun FormatPickerSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CompactFormatPickRow(
+private fun ExpressiveFormatPickRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
+    polygon: RoundedPolygon,
+    activePolygon: RoundedPolygon,
     badge: String?,
     encrypted: Boolean,
     selected: Boolean,
-    shape: RoundedCornerShape,
+    index: Int,
+    count: Int,
     onClick: () -> Unit
 ) {
-    Surface(
+    SegmentedListItem(
+        selected = selected,
         onClick = onClick,
-        shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { role = Role.Button }
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            WorkbenchIconBox(
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedSupportingContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+        ),
+        leadingContent = {
+            ExpressiveShapeIcon(
                 icon = icon,
-                sizeDp = 38,
-                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                restingShape = polygon,
+                activeShape = activePolygon,
+                active = selected,
+                containerColor = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSecondaryContainer,
+                size = 42.dp
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+        },
+        supportingContent = {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (encrypted) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.primary
                     )
-                    if (encrypted) {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    if (!badge.isNullOrBlank()) {
-                        MetaPill(
-                            text = badge,
-                            mono = true,
-                            containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!badge.isNullOrBlank()) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (selected) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+        },
+        content = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-    }
+    )
 }
 
 fun FormatId.matches(query: String): Boolean = query.trim().let {
@@ -910,92 +1032,84 @@ fun FormatId.matches(query: String): Boolean = query.trim().let {
 
 @Composable
 fun FormatSearchField(value: String, onValueChange: (String) -> Unit) {
-    TextField(
+    ExpressiveSearchBar(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        placeholder = { Text(stringResource(R.string.search_formats)) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = {
-            if (value.isNotEmpty()) {
-                IconButton(onClick = { onValueChange("") }) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_search))
-                }
-            }
-        },
-        shape = RoundedCornerShape(16.dp),
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+        placeholder = stringResource(R.string.search_formats)
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NoticePanel(title: String, messages: List<String>, initiallyExpanded: Boolean = false) {
     var expanded by rememberSaveable(messages) { mutableStateOf(initiallyExpanded) }
-    Surface(
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "noticeChevron"
+    )
+    ExpressiveSurface(
         onClick = { expanded = !expanded },
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f))
-    ) {
+        restingRadius = 24.dp,
+        pressedRadius = 16.dp,
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+        pressedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) { _ ->
         Column(
             Modifier
                 .fillMaxWidth()
-                .animateContentSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    Icons.Rounded.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer
-                )
+                MorphingShapeContainer(
+                    restingShape = MaterialShapes.Cookie4Sided,
+                    activeShape = MaterialShapes.Sunny,
+                    active = expanded,
+                    containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    size = 34.dp
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                    style = MaterialTheme.typography.titleSmallEmphasized
                 )
-                MetaPill(
+                Text(
                     text = "${messages.size}",
-                    mono = true,
-                    containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
                 )
                 Icon(
-                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ArrowDropDown,
+                    imageVector = Icons.Rounded.ArrowDropDown,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                 )
             }
-            if (expanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) +
+                    fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) +
+                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f))
                     messages.forEach { msg ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Text(
-                                text = "•",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
+                            Text(text = "•", style = MaterialTheme.typography.bodySmall)
+                            Text(text = msg, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

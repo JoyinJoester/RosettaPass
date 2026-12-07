@@ -1,15 +1,56 @@
 package takagi.ru.rosettapass.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,14 +66,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import takagi.ru.rosettapass.codec.ConversionWork
-import takagi.ru.rosettapass.codec.csv.*
+import takagi.ru.rosettapass.codec.csv.CsvColumn
+import takagi.ru.rosettapass.codec.csv.CsvMapping
+import takagi.ru.rosettapass.codec.csv.CsvPreview
+import takagi.ru.rosettapass.codec.csv.CustomCsv
 import takagi.ru.rosettapass.state.PendingCsv
 import takagi.ru.rosettapass.ui.icons.rounded.Visibility
 import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> Unit, close: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
@@ -70,7 +120,7 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                         Column {
                             Text(
                                 text = if (zh) "CSV 字段映射" else "CSV column mapping",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -99,37 +149,38 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                 )
             },
             bottomBar = {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 2.dp) {
-                    Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = close,
+                            enabled = !busy,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 50.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = close,
-                                enabled = !busy,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text(if (zh) "取消" else "Cancel")
-                            }
-                            Button(
-                                onClick = { confirm(mapping) },
-                                enabled = !busy && preview != null && mappedCount > 0,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (zh) "导入映射结果" else "Import mapped records")
-                            }
+                            Text(if (zh) "取消" else "Cancel")
+                        }
+                        Button(
+                            onClick = { confirm(mapping) },
+                            enabled = !busy && preview != null && mappedCount > 0,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (zh) "导入映射结果" else "Import mapped records")
                         }
                     }
                 }
@@ -144,18 +195,17 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Parse settings card
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
-                            Modifier.padding(16.dp),
+                            Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
                                 text = if (zh) "解析设置" else "Parse settings",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             FlowRow(
@@ -181,7 +231,7 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .toggleable(
                                         value = mapping.header,
                                         role = Role.Switch,
@@ -202,13 +252,13 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
 
                     error?.let { err ->
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -237,7 +287,7 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                                 Text(
                                     text = if (zh) "列映射（已指定 $mappedCount / ${data.headings.size} 列）"
                                     else "Column mapping ($mappedCount / ${data.headings.size} mapped)",
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmallEmphasized
                                 )
                                 Text(
                                     text = if (zh) "预览最多 5 行；未映射列会被忽略，密码保留空格。"
@@ -251,12 +301,12 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             data.headings.forEachIndexed { index, heading ->
                                 val current = mapping.columns[index] ?: CsvColumn.IGNORE
                                 val mapped = current != CsvColumn.IGNORE
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     color = if (mapped) MaterialTheme.colorScheme.surfaceContainerHigh
                                     else MaterialTheme.colorScheme.surfaceContainerLow,
                                     border = if (mapped) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) else null
@@ -264,7 +314,7 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .padding(14.dp),
+                                            .padding(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         ChoiceMenu(
@@ -278,13 +328,13 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                                             )
                                         }
                                         Surface(
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             color = MaterialTheme.colorScheme.surfaceContainer
                                         ) {
                                             Column(
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
                                                 data.rows.forEach { row ->
@@ -305,20 +355,19 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                         }
                     }
 
-                    // Templates section card
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = if (zh) "映射模板" else "Mapping templates",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
@@ -332,12 +381,12 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                                 onValueChange = { templateName = it.take(60) },
                                 label = { Text(if (zh) "模板名称（不含凭证）" else "Template name (no credentials)") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             FilledTonalButton(
                                 enabled = templateName.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
+                                shapes = ButtonDefaults.shapes(),
                                 onClick = {
                                     val encoded = buildJsonObject {
                                         put("encoding", mapping.encoding)
@@ -353,11 +402,11 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
                             }
 
                             if (templates.isNotEmpty()) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     templates.forEach { name ->
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = RoundedCornerShape(16.dp),
                                             color = MaterialTheme.colorScheme.surfaceContainer
                                         ) {
                                             Row(
@@ -411,6 +460,7 @@ fun CsvMappingEditor(file: PendingCsv, busy: Boolean, confirm: (CsvMapping) -> U
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChoiceMenu(
     label: String,
@@ -424,8 +474,8 @@ fun ChoiceMenu(
         if (prominent) {
             FilledTonalButton(
                 onClick = { open = true },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text("$label: $selected", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(4.dp))
@@ -434,8 +484,8 @@ fun ChoiceMenu(
         } else {
             OutlinedButton(
                 onClick = { open = true },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text("$label: $selected", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(4.dp))

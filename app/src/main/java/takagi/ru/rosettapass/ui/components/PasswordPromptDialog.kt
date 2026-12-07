@@ -4,12 +4,35 @@ import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -21,7 +44,10 @@ import androidx.compose.ui.unit.dp
 import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.SessionActivity
 import takagi.ru.rosettapass.model.FormatId
-import takagi.ru.rosettapass.ui.icons.rounded.*
+import takagi.ru.rosettapass.ui.icons.rounded.EnhancedEncryption
+import takagi.ru.rosettapass.ui.icons.rounded.LockOpen
+import takagi.ru.rosettapass.ui.icons.rounded.Visibility
+import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -44,9 +70,26 @@ fun UnlockFileDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
-        shape = RoundedCornerShape(28.dp),
-        icon = { Icon(Icons.Rounded.LockOpen, contentDescription = null) },
-        title = { Text(stringResource(R.string.dialog_unlock_title, fileName), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            ExpressiveShapeIcon(
+                icon = Icons.Rounded.LockOpen,
+                restingShape = MaterialShapes.Gem,
+                activeShape = MaterialShapes.SoftBurst,
+                active = password.isNotEmpty() || keyFileUri != null,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 48.dp
+            )
+        },
+        title = {
+            Text(
+                stringResource(R.string.dialog_unlock_title, fileName),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -55,7 +98,7 @@ fun UnlockFileDialog(
                     label = { Text(stringResource(R.string.password_label)) },
                     singleLine = true,
                     enabled = !isBusy,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     trailingIcon = {
@@ -71,13 +114,13 @@ fun UnlockFileDialog(
 
                 if (format == FormatId.KEEPASS_KDBX) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -117,14 +160,14 @@ fun UnlockFileDialog(
 
                 if (!errorMessage.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
                         Text(
                             text = errorMessage,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(12.dp)
                         )
                     }
                 }
@@ -134,7 +177,7 @@ fun UnlockFileDialog(
             Button(
                 onClick = { onUnlock(password, keyFileUri) },
                 enabled = !isBusy && (password.isNotEmpty() || keyFileUri != null),
-                shape = RoundedCornerShape(14.dp)
+                shapes = ButtonDefaults.shapes()
             ) {
                 if (isBusy) {
                     LoadingIndicator(
@@ -147,13 +190,14 @@ fun UnlockFileDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isBusy) {
+            TextButton(onClick = onDismiss, enabled = !isBusy, shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.cancel))
             }
         }
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EncryptExportDialog(
     formatName: String,
@@ -170,9 +214,26 @@ fun EncryptExportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        icon = { Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null) },
-        title = { Text(stringResource(R.string.dialog_encrypt_title, formatName), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            ExpressiveShapeIcon(
+                icon = Icons.Rounded.EnhancedEncryption,
+                restingShape = MaterialShapes.PuffyDiamond,
+                activeShape = MaterialShapes.Sunny,
+                active = password.isNotEmpty() && password == confirm,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 48.dp
+            )
+        },
+        title = {
+            Text(
+                stringResource(R.string.dialog_encrypt_title, formatName),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -180,7 +241,7 @@ fun EncryptExportDialog(
                     onValueChange = { password = it; localError = null },
                     label = { Text(stringResource(R.string.password_label)) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     trailingIcon = {
@@ -198,21 +259,21 @@ fun EncryptExportDialog(
                     onValueChange = { confirm = it; localError = null },
                     label = { Text(stringResource(R.string.confirm_password_label)) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (!localError.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
                         Text(
                             text = localError!!,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(12.dp)
                         )
                     }
                 }
@@ -227,13 +288,13 @@ fun EncryptExportDialog(
                         else -> onConfirm(password)
                     }
                 },
-                shape = RoundedCornerShape(14.dp)
+                shapes = ButtonDefaults.shapes()
             ) {
                 Text(stringResource(R.string.confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.cancel))
             }
         }

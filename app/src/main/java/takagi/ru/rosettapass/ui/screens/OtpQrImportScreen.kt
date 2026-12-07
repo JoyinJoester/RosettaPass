@@ -9,7 +9,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -17,10 +31,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,19 +76,23 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.*
+import com.journeyapps.barcodescanner.BarcodeCallback
+import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.BarcodeView
+import com.journeyapps.barcodescanner.CameraPreview
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.SessionActivity
 import takagi.ru.rosettapass.codec.otp.messageRes
 import takagi.ru.rosettapass.state.ConverterUiState
+import takagi.ru.rosettapass.ui.components.ExpressiveShapeIcon
 import takagi.ru.rosettapass.ui.components.MetaPill
-import takagi.ru.rosettapass.ui.components.WorkbenchIconBox
 import takagi.ru.rosettapass.ui.components.groupedItemShape
 import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
 import takagi.ru.rosettapass.ui.icons.rounded.QrCode2
 import takagi.ru.rosettapass.ui.icons.rounded.Timer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OtpQrImportScreen(
     ui: ConverterUiState,
@@ -81,40 +124,41 @@ fun OtpQrImportScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.qr_import),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
-                    TextButton(onClick = onClose, enabled = !ui.isBusy) {
+                    TextButton(onClick = onClose, enabled = !ui.isBusy, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(R.string.qr_close))
                     }
                 }
             )
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 2.dp) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Box(
-                        Modifier
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                tonalElevation = 2.dp
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Button(
+                        onClick = onConfirm,
+                        enabled = ui.qrCollection.canImport && !ui.isBusy,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .heightIn(min = 52.dp)
                     ) {
-                        Button(
-                            onClick = onConfirm,
-                            enabled = ui.qrCollection.canImport && !ui.isBusy,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 50.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.qr_confirm))
-                        }
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.qr_confirm))
                     }
                 }
             }
@@ -132,13 +176,13 @@ fun OtpQrImportScreen(
             ) {
                 item(key = "input_deck") {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
@@ -149,10 +193,10 @@ fun OtpQrImportScreen(
                             Button(
                                 onClick = { scanning = true },
                                 enabled = !ui.isBusy,
-                                shape = RoundedCornerShape(14.dp),
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 52.dp)
                             ) {
                                 Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(19.dp))
                                 Spacer(Modifier.width(8.dp))
@@ -164,17 +208,17 @@ fun OtpQrImportScreen(
                                     picker.launch(arrayOf("image/*"))
                                 },
                                 enabled = !ui.isBusy,
-                                shape = RoundedCornerShape(14.dp),
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 50.dp)
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(19.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.qr_images))
                             }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                             OutlinedTextField(
                                 value = text,
@@ -185,7 +229,7 @@ fun OtpQrImportScreen(
                                     .testTag("qr_uri"),
                                 enabled = !ui.isBusy,
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(
                                     autoCorrectEnabled = false,
@@ -195,7 +239,7 @@ fun OtpQrImportScreen(
                             FilledTonalButton(
                                 onClick = { onText(text); text = "" },
                                 enabled = text.isNotBlank() && !ui.isBusy,
-                                shape = RoundedCornerShape(12.dp)
+                                shapes = ButtonDefaults.shapes()
                             ) {
                                 Text(stringResource(R.string.qr_parse))
                             }
@@ -206,16 +250,16 @@ fun OtpQrImportScreen(
                 if (ui.isBusy) {
                     item(key = "busy") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                                 Text(
                                     text = stringResource(R.string.qr_loading),
                                     style = MaterialTheme.typography.bodySmall,
@@ -229,13 +273,13 @@ fun OtpQrImportScreen(
                 ui.qrError?.let { error ->
                     item(key = "error") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -259,13 +303,13 @@ fun OtpQrImportScreen(
                 if (ui.qrCollection.missingParts > 0) {
                     item(key = "missing") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer
                         ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -293,10 +337,10 @@ fun OtpQrImportScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.qr_review, credentials.size),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMediumEmphasized
                         )
                         if (credentials.isNotEmpty()) {
-                            TextButton(onClick = onClear, enabled = !ui.isBusy) {
+                            TextButton(onClick = onClear, enabled = !ui.isBusy, shapes = ButtonDefaults.shapes()) {
                                 Text(stringResource(R.string.qr_clear))
                             }
                         }
@@ -311,15 +355,19 @@ fun OtpQrImportScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            WorkbenchIconBox(icon = Icons.Rounded.Timer, sizeDp = 36)
+                            ExpressiveShapeIcon(
+                                icon = Icons.Rounded.Timer,
+                                restingShape = MaterialShapes.Sunny,
+                                size = 40.dp
+                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = otp.issuer.ifBlank { otp.accountName },
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmallEmphasized,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -354,6 +402,7 @@ fun OtpQrImportScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
     val context = LocalContext.current
@@ -417,9 +466,9 @@ private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
             ) {
                 Text(
                     text = stringResource(R.string.qr_scan),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLargeEmphasized
                 )
-                TextButton(onClick = onClose) { Text(stringResource(R.string.qr_close)) }
+                TextButton(onClick = onClose, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.qr_close)) }
             }
             Text(
                 text = stringResource(R.string.qr_scan_hint),
@@ -428,7 +477,7 @@ private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
             )
             if (!granted) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
@@ -442,7 +491,7 @@ private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
                         Text(stringResource(R.string.qr_permission), style = MaterialTheme.typography.bodyMedium)
                         Button(
                             onClick = { launcher.launch(Manifest.permission.CAMERA) },
-                            shape = RoundedCornerShape(14.dp)
+                            shapes = ButtonDefaults.shapes()
                         ) { Text(stringResource(R.string.qr_grant)) }
                         OutlinedButton(
                             onClick = {
@@ -450,13 +499,13 @@ private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
                                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
                                 )
                             },
-                            shape = RoundedCornerShape(14.dp)
+                            shapes = ButtonDefaults.shapes()
                         ) { Text(stringResource(R.string.qr_app_settings)) }
                     }
                 }
             } else if (cameraError) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.errorContainer
                 ) {
                     Text(
@@ -468,7 +517,7 @@ private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
                 }
             } else {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(28.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)

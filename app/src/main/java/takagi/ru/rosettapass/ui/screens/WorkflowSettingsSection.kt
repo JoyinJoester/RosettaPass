@@ -1,27 +1,44 @@
 package takagi.ru.rosettapass.ui.screens
 
 import android.app.KeyguardManager
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import takagi.ru.rosettapass.RosettaPassApp
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.state.ShareExportCache
 import takagi.ru.rosettapass.ui.components.FormatPickerSheet
-import takagi.ru.rosettapass.ui.icons.rounded.*
+import takagi.ru.rosettapass.ui.icons.rounded.DeleteSweep
+import takagi.ru.rosettapass.ui.icons.rounded.Public
+import takagi.ru.rosettapass.ui.icons.rounded.SaveAlt
+import takagi.ru.rosettapass.ui.icons.rounded.Security
+import takagi.ru.rosettapass.ui.icons.rounded.Timer
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WorkflowSettingsSection() {
     val context = LocalContext.current
@@ -64,14 +81,16 @@ fun WorkflowSettingsSection() {
             title = if (zh) "默认目标格式" else "Default destination",
             subtitle = config.defaultTarget.displayName(zh),
             onClick = { showDefaultTargetPicker = true },
-            sectionShape = settingsSectionItemShape(0, 2)
+            sectionShape = settingsSectionItemShape(0, 2),
+            polygon = MaterialShapes.Cookie4Sided
         )
         SettingsItem(
             icon = Icons.Rounded.Public,
             title = if (zh) "应用语言" else "App language",
             subtitle = currentLanguageLabel,
             onClick = { showLanguageDialog = true },
-            sectionShape = settingsSectionItemShape(1, 2)
+            sectionShape = settingsSectionItemShape(1, 2),
+            polygon = MaterialShapes.Oval
         )
     }
 
@@ -83,21 +102,25 @@ fun WorkflowSettingsSection() {
             subtitle = if (zh) "返回应用时使用设备锁屏密码解锁" else "Unlock with your device credential on return",
             onClick = toggleLock,
             trailingContent = { Switch(checked = config.lockOnBackground, onCheckedChange = { toggleLock() }) },
-            sectionShape = settingsSectionItemShape(0, 4)
+            sectionShape = settingsSectionItemShape(0, 4),
+            polygon = MaterialShapes.Gem,
+            active = config.lockOnBackground
         )
         SettingsItem(
             icon = Icons.Rounded.Timer,
             title = if (zh) "返回时清理过期任务" else "Clear stale task on return",
             subtitle = currentTimeoutLabel,
             onClick = { showTimeoutDialog = true },
-            sectionShape = settingsSectionItemShape(1, 4)
+            sectionShape = settingsSectionItemShape(1, 4),
+            polygon = MaterialShapes.Cookie6Sided
         )
         SettingsItem(
             icon = Icons.Rounded.Share,
             title = if (zh) "分享文件有效期" else "Share file lifetime",
             subtitle = "${config.shareMinutes} min",
             onClick = { showShareDialog = true },
-            sectionShape = settingsSectionItemShape(2, 4)
+            sectionShape = settingsSectionItemShape(2, 4),
+            polygon = MaterialShapes.Arch
         )
         SettingsItem(
             icon = Icons.Rounded.DeleteSweep,
@@ -108,7 +131,8 @@ fun WorkflowSettingsSection() {
                 ShareExportCache(context.cacheDir).clear()
                 message = if (zh) "分享文件已清理" else "Shared files cleared"
             },
-            sectionShape = settingsSectionItemShape(3, 4)
+            sectionShape = settingsSectionItemShape(3, 4),
+            polygon = MaterialShapes.Slanted
         )
     }
 
@@ -174,13 +198,14 @@ fun WorkflowSettingsSection() {
     message?.let {
         AlertDialog(
             onDismissRequest = { message = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(32.dp),
             text = { Text(it) },
             confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OptionPickerDialog(
     title: String,
@@ -193,10 +218,10 @@ private fun OptionPickerDialog(
     val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(title) },
+        shape = RoundedCornerShape(32.dp),
+        title = { Text(title, style = MaterialTheme.typography.headlineSmallEmphasized) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!description.isNullOrBlank()) {
                     Text(
                         text = description,
@@ -204,24 +229,25 @@ private fun OptionPickerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Column(Modifier.selectableGroup()) {
+                Column(
+                    Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+                ) {
                     options.forEachIndexed { index, label ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .selectable(
-                                    selected = index == selectedIndex,
-                                    role = Role.RadioButton,
-                                    onClick = { onSelect(index) }
-                                )
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RadioButton(selected = index == selectedIndex, onClick = null)
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
+                        val isSelected = index == selectedIndex
+                        SegmentedListItem(
+                            selected = isSelected,
+                            onClick = { onSelect(index) },
+                            shapes = ListItemDefaults.segmentedShapes(index = index, count = options.size),
+                            colors = ListItemDefaults.segmentedColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            leadingContent = { RadioButton(selected = isSelected, onClick = null) },
+                            content = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

@@ -1,21 +1,71 @@
 package takagi.ru.rosettapass.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -27,14 +77,17 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import takagi.ru.rosettapass.codec.*
-import takagi.ru.rosettapass.model.*
-import takagi.ru.rosettapass.state.*
-import takagi.ru.rosettapass.ui.icons.rounded.ExpandLess
+import takagi.ru.rosettapass.codec.ConversionAudit
+import takagi.ru.rosettapass.codec.FieldOutcome
+import takagi.ru.rosettapass.codec.ItemAudit
+import takagi.ru.rosettapass.model.FormatId
+import takagi.ru.rosettapass.model.VaultItem
+import takagi.ru.rosettapass.state.ImportMergePlan
+import takagi.ru.rosettapass.state.MergeChoice
 import takagi.ru.rosettapass.ui.icons.rounded.Visibility
 import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReviewPage(
     title: String,
@@ -51,7 +104,7 @@ private fun ReviewPage(
                 TopAppBar(
                     title = {
                         Column {
-                            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(title, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!subtitle.isNullOrBlank()) {
                                 Text(
                                     text = subtitle,
@@ -75,17 +128,18 @@ private fun ReviewPage(
             },
             bottomBar = {
                 if (footer != null) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 2.dp) {
-                        Column {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                            ) {
-                                footer()
-                            }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        tonalElevation = 2.dp
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                        ) {
+                            footer()
                         }
                     }
                 }
@@ -95,6 +149,7 @@ private fun ReviewPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
@@ -125,24 +180,29 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                     .widthIn(max = 760.dp)
                     .fillMaxSize()
                     .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
             ) {
                 item(key = "intro") {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            WorkbenchIconBox(icon = target.icon(), sizeDp = 38)
+                            ExpressiveShapeIcon(
+                                icon = target.icon(),
+                                restingShape = target.restingPolygon(),
+                                activeShape = target.activePolygon(),
+                                size = 44.dp
+                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(target.displayName(zh), style = MaterialTheme.typography.titleSmall)
+                                Text(target.displayName(zh), style = MaterialTheme.typography.titleMediumEmphasized)
                                 Text(
                                     text = if (zh) "核对已导入字段，不显示密码或密钥。回读一致表示本工具读回的值一致；目标应用恢复仍需单独验证。"
                                     else "Audits imported fields without exposing secrets. Matches verify this tool's round trip; confirm restoration in the destination app separately.",
@@ -158,20 +218,18 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                 if (rows == null) {
                     item(key = "loading") {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(26.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                LinearProgressIndicator(
+                                LinearWavyProgressIndicator(
                                     progress = { if (items.isNotEmpty()) progress.toFloat() / items.size else 0f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(4.dp))
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
                                     text = if (zh) "正在检查 $progress / ${items.size}，返回可取消"
@@ -189,16 +247,16 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                     val clean = rows.size - affected
 
                     item(key = "summary") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 MetricTile(
                                     value = "$clean",
                                     label = if (zh) "无变化" else "Exact",
                                     modifier = Modifier.weight(1f),
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                     valueColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     labelColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
@@ -206,7 +264,7 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                                     value = "$affected",
                                     label = if (zh) "有变化" else "Affected",
                                     modifier = Modifier.weight(1f),
-                                    containerColor = if (affected > 0) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                                    containerColor = if (affected > 0) MaterialTheme.colorScheme.tertiaryContainer
                                     else MaterialTheme.colorScheme.surfaceContainerLow,
                                     valueColor = if (affected > 0) MaterialTheme.colorScheme.onTertiaryContainer
                                     else MaterialTheme.colorScheme.onSurface,
@@ -242,7 +300,7 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                                 selected = onlyAffected,
                                 onClick = { onlyAffected = !onlyAffected },
                                 label = { Text(if (zh) "仅显示变化与待核对项" else "Changes and unverified only") },
-                                shape = RoundedCornerShape(12.dp)
+                                shape = CircleShape
                             )
                         }
                     }
@@ -261,6 +319,11 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
 
                     items(visible, key = { it.id }) { row ->
                         var expanded by rememberSaveable(row.id) { mutableStateOf(false) }
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            label = "auditRowChevron"
+                        )
                         val hasLoss = row.failed || row.outputCount == 0 || row.fields.any { it.outcome == FieldOutcome.LOST }
                         val statusTint = when {
                             hasLoss -> MaterialTheme.colorScheme.error
@@ -269,15 +332,15 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                         }
                         Surface(
                             onClick = { expanded = !expanded },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = if (hasLoss) BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)) else null
                         ) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .animateContentSize()
-                                    .padding(14.dp),
+                                    .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                                    .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
@@ -292,13 +355,13 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                                             else -> Icons.Rounded.CheckCircle
                                         },
                                         contentDescription = null,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(20.dp),
                                         tint = statusTint
                                     )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = row.title.ifEmpty { if (zh) "无标题" else "Untitled" },
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -313,15 +376,20 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                                         )
                                     }
                                     Icon(
-                                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ArrowDropDown,
+                                        Icons.Rounded.ArrowDropDown,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                                     )
                                 }
 
-                                if (expanded && row.fields.isNotEmpty()) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AnimatedVisibility(
+                                    visible = expanded && row.fields.isNotEmpty(),
+                                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+                                    exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut()
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                         row.fields.forEach { field ->
                                             val label = when (field.outcome) {
                                                 FieldOutcome.PRESERVED -> if (zh) "回读一致" else "Matches"
@@ -372,6 +440,7 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportMergeReview(
     plan: ImportMergePlan,
@@ -387,6 +456,11 @@ fun ImportMergeReview(
     var unresolved by rememberSaveable { mutableStateOf(false) }
     val resolvedCount = plan.conflicts.count { it.incomingIndex in choices }
     val allResolved = resolvedCount == plan.conflicts.size
+    val resolvedProgress by animateFloatAsState(
+        targetValue = if (plan.conflicts.isNotEmpty()) resolvedCount.toFloat() / plan.conflicts.size else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "mergeProgress"
+    )
 
     ReviewPage(
         title = if (zh) "重复与冲突" else "Duplicates and conflicts",
@@ -396,10 +470,10 @@ fun ImportMergeReview(
             Button(
                 onClick = onConfirm,
                 enabled = allResolved,
-                shape = RoundedCornerShape(16.dp),
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("merge_confirm")
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -422,14 +496,14 @@ fun ImportMergeReview(
             ) {
                 item(key = "header") {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -438,7 +512,7 @@ fun ImportMergeReview(
                             ) {
                                 Text(
                                     text = plan.bundle.sourceLabel,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -452,14 +526,9 @@ fun ImportMergeReview(
                                     else MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (plan.conflicts.isNotEmpty()) resolvedCount.toFloat() / plan.conflicts.size else 1f
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                            LinearWavyProgressIndicator(
+                                progress = { resolvedProgress },
+                                modifier = Modifier.fillMaxWidth()
                             )
                             Text(
                                 text = if (zh) "发现 ${plan.conflicts.size} 条重复或疑似相同账号。确认前暂存数据不会改变，返回取消本次导入。"
@@ -475,21 +544,21 @@ fun ImportMergeReview(
                                     selected = unresolved,
                                     onClick = { unresolved = !unresolved },
                                     label = { Text(if (zh) "仅看未处理" else "Unresolved only") },
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = CircleShape
                                 )
                                 FilledTonalButton(
                                     onClick = { onChooseAll(MergeChoice.SKIP) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    Text(if (zh) "全部跳过" else "Skip all", style = MaterialTheme.typography.labelMedium)
+                                    Text(if (zh) "全部跳过" else "Skip all", style = MaterialTheme.typography.labelMediumEmphasized)
                                 }
                                 FilledTonalButton(
                                     onClick = { onChooseAll(MergeChoice.KEEP_BOTH) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    Text(if (zh) "全部保留两条" else "Keep all copies", style = MaterialTheme.typography.labelMedium)
+                                    Text(if (zh) "全部保留两条" else "Keep all copies", style = MaterialTheme.typography.labelMediumEmphasized)
                                 }
                             }
                         }
@@ -502,21 +571,22 @@ fun ImportMergeReview(
                 ) { conflict ->
                     var details by rememberSaveable(conflict.incomingIndex) { mutableStateOf(false) }
                     val chosen = choices[conflict.incomingIndex]
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (details) 180f else 0f,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "conflictChevron"
+                    )
 
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            1.dp,
-                            if (chosen != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
+                        border = if (chosen != null) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)) else null
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .animateContentSize()
-                                .padding(16.dp),
+                                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -526,7 +596,7 @@ fun ImportMergeReview(
                             ) {
                                 Text(
                                     text = conflict.incoming.title.ifBlank { if (zh) "无标题" else "Untitled" },
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -557,11 +627,11 @@ fun ImportMergeReview(
 
                             if (!conflict.canReplace) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Row(
-                                        Modifier.padding(10.dp),
+                                        Modifier.padding(12.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -581,40 +651,39 @@ fun ImportMergeReview(
                                 }
                             }
 
+                            // Expressive morphing ToggleButtons for merge conflict choices
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 MergeChoice.entries.forEach { choice ->
-                                    FilterChip(
-                                        selected = chosen == choice,
-                                        onClick = { onChoose(conflict.incomingIndex, choice) },
+                                    ToggleButton(
+                                        checked = chosen == choice,
+                                        onCheckedChange = { onChoose(conflict.incomingIndex, choice) },
                                         enabled = choice !in setOf(MergeChoice.REPLACE, MergeChoice.MERGE) || conflict.canReplace,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.testTag("merge_${conflict.incomingIndex}_${choice.name}"),
-                                        label = {
-                                            Text(
-                                                when (choice) {
-                                                    MergeChoice.SKIP -> if (zh) "跳过新记录" else "Skip incoming"
-                                                    MergeChoice.KEEP_BOTH -> if (zh) "保留两条" else "Keep both"
-                                                    MergeChoice.REPLACE -> if (zh) "用新记录替换" else "Replace existing"
-                                                    MergeChoice.MERGE -> if (zh) "选择字段合并" else "Merge fields"
-                                                }
-                                            )
-                                        }
-                                    )
+                                        modifier = Modifier.testTag("merge_${conflict.incomingIndex}_${choice.name}")
+                                    ) {
+                                        Text(
+                                            when (choice) {
+                                                MergeChoice.SKIP -> if (zh) "跳过新记录" else "Skip incoming"
+                                                MergeChoice.KEEP_BOTH -> if (zh) "保留两条" else "Keep both"
+                                                MergeChoice.REPLACE -> if (zh) "用新记录替换" else "Replace existing"
+                                                MergeChoice.MERGE -> if (zh) "选择字段合并" else "Merge fields"
+                                            }
+                                        )
+                                    }
                                 }
                             }
 
-                            if (chosen == MergeChoice.MERGE) {
+                            AnimatedVisibility(visible = chosen == MergeChoice.MERGE) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainer
                                 ) {
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .padding(12.dp),
+                                            .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
@@ -629,7 +698,7 @@ fun ImportMergeReview(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(RoundedCornerShape(12.dp))
                                                     .toggleable(
                                                         value = checked,
                                                         role = Role.Checkbox,
@@ -652,18 +721,21 @@ fun ImportMergeReview(
 
                             TextButton(
                                 onClick = { details = !details },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                shapes = ButtonDefaults.shapes(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Icon(
-                                    if (details) Icons.Rounded.ExpandLess else Icons.Rounded.ArrowDropDown,
+                                    Icons.Rounded.ArrowDropDown,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation }
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(if (zh) "查看新旧记录" else "Compare records")
                             }
 
-                            if (details) {
+                            AnimatedVisibility(visible = details) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     conflict.existing.forEach {
                                         CredentialDetails(it, if (zh) "已有记录" else "Existing", zh)
@@ -683,13 +755,13 @@ fun ImportMergeReview(
 private fun CredentialDetails(item: VaultItem, label: String, zh: Boolean) {
     var reveal by remember { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(

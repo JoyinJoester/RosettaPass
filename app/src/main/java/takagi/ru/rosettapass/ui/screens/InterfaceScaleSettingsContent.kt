@@ -54,6 +54,7 @@ import kotlin.math.roundToInt
 import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.state.InterfaceScale
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun InterfaceScaleSettingsItem(
     scalePercent: Int,
@@ -79,7 +80,8 @@ fun InterfaceScaleSettingsItem(
         ),
         onClick = onClick,
         modifier = modifier,
-        sectionShape = sectionShape
+        sectionShape = sectionShape,
+        polygon = androidx.compose.material3.MaterialShapes.Cookie12Sided
     )
 }
 

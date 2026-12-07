@@ -1,50 +1,82 @@
 package takagi.ru.rosettapass
 
-import android.content.Intent
 import android.content.ClipData
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import takagi.ru.rosettapass.state.ConverterViewModel
 import takagi.ru.rosettapass.state.StagingRepository
-import takagi.ru.rosettapass.ui.components.RosettaTopBar
-import takagi.ru.rosettapass.ui.components.RosettaNavigation
 import takagi.ru.rosettapass.ui.components.EncryptExportDialog
-import takagi.ru.rosettapass.ui.components.ItemInspectorSheet
-import takagi.ru.rosettapass.ui.components.UnlockFileDialog
 import takagi.ru.rosettapass.ui.components.ImportMergeReview
+import takagi.ru.rosettapass.ui.components.ItemInspectorSheet
 import takagi.ru.rosettapass.ui.components.OperationProgressDialog
+import takagi.ru.rosettapass.ui.components.RosettaNavigation
+import takagi.ru.rosettapass.ui.components.RosettaTopBar
+import takagi.ru.rosettapass.ui.components.UnlockFileDialog
 import takagi.ru.rosettapass.ui.screens.ConverterScreen
 import takagi.ru.rosettapass.ui.screens.FormatsGuideScreen
-import takagi.ru.rosettapass.ui.screens.SettingsScreen
 import takagi.ru.rosettapass.ui.screens.OtpQrImportScreen
+import takagi.ru.rosettapass.ui.screens.SettingsScreen
 import takagi.ru.rosettapass.ui.theme.RosettaPassTheme
 
 class MainActivity : SessionActivity() {
     private val viewModel: ConverterViewModel by viewModels()
     override val handingOff: Boolean get() = viewModel.externalHandoff
     override fun clearSession(): Boolean {
-        if(viewModel.ui.value.isBusy) return false
+        if (viewModel.ui.value.isBusy) return false
         return viewModel.wipeAll(this, "任务已清空 / Session cleared")
     }
 
@@ -61,10 +93,10 @@ class MainActivity : SessionActivity() {
         setContent {
             RosettaPassTheme {
                 GuardSession {
-                RosettaPassMainShell(
-                    activity = this,
-                    viewModel = viewModel
-                )
+                    RosettaPassMainShell(
+                        activity = this,
+                        viewModel = viewModel
+                    )
                 }
             }
         }
@@ -118,7 +150,6 @@ private fun RosettaPassMainShell(
     var launchedExportId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-
     LaunchedEffect(Unit) {
         viewModel.refreshCxfRegistration(context)
     }
@@ -152,7 +183,7 @@ private fun RosettaPassMainShell(
 
     val customCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         viewModel.externalHandoff = false
-        if(uri != null) viewModel.handleCustomCsv(context, uri)
+        if (uri != null) viewModel.handleCustomCsv(context, uri)
     }
 
     LaunchedEffect(ui.pendingSavePayload) {
@@ -176,7 +207,7 @@ private fun RosettaPassMainShell(
             } catch (error: Exception) {
                 viewModel.reportShareFailure(error)
             }
-        } else if(ui.saveToDownloads) {
+        } else if (ui.saveToDownloads) {
             launchedExportId = payload.id
             viewModel.writeExportToDownloads(context, payload)
         } else {
@@ -187,71 +218,119 @@ private fun RosettaPassMainShell(
     }
 
     val wipeMessage = stringResource(R.string.wipe_success)
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val scaleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-    if (ui.qrImportOpen) {
-        OtpQrImportScreen(ui, viewModel::closeQrImport, viewModel::readQrText,
-            { viewModel.readQrImages(context, it) }, viewModel::clearQrImport,
-            { viewModel.confirmQrImport(context); selectedTab = 0 })
-        OperationProgressDialog(ui, viewModel::cancelOperation)
-        return
-    }
-
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            if (selectedTab != 2) {
-                RosettaTopBar(
-                    onOpenSettings = { selectedTab = 2 },
-                    stagedCount = staging.items.size,
-                    isDirty = staging.dirty
-                )
+    AnimatedContent(
+        targetState = ui.qrImportOpen,
+        transitionSpec = {
+            if (targetState) {
+                (slideInVertically(spatialSpec) { it / 8 } + fadeIn(effectsSpec)) togetherWith
+                    (scaleOut(scaleSpec, targetScale = 0.96f) + fadeOut(effectsSpec))
+            } else {
+                (scaleIn(scaleSpec, initialScale = 0.96f) + fadeIn(effectsSpec)) togetherWith
+                    (slideOutVertically(spatialSpec) { it / 8 } + fadeOut(effectsSpec))
             }
         },
-        bottomBar = {
-            RosettaNavigation(
-                selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
-                stagedCount = staging.items.size
+        label = "qrScreenTransition"
+    ) { qrOpen ->
+        if (qrOpen) {
+            OtpQrImportScreen(
+                ui,
+                viewModel::closeQrImport,
+                viewModel::readQrText,
+                { viewModel.readQrImages(context, it) },
+                viewModel::clearQrImport,
+                { viewModel.confirmQrImport(context); selectedTab = 0 }
             )
-        }
-    ) { padding ->
-        if (selectedTab == 0) {
-            ConverterScreen(
-                staging = staging,
-                ui = ui,
-                onImportCxf = { append -> viewModel.importViaCxf(activity, append) },
-                onPickFile = { append ->
-                    pendingAppendMode = append
-                    viewModel.externalHandoff = true
-                    openDocumentLauncher.launch(arrayOf("*/*"))
-                },
-                onSelectImportOverride = viewModel::setImportFormatOverride,
-                onSelectTargetFormat = viewModel::setTargetFormat,
-                onOpenInspector = { showInspector = true },
-                onExportFile = { viewModel.beginPickerExport(false) },
-                onShareFile = { viewModel.beginPickerExport(true) },
-                onSaveDownloads = viewModel::beginDownloadsExport,
-                onRefreshCxf = { viewModel.refreshCxfRegistration(context) },
-                onWipeAll = { viewModel.requestWipe(context, wipeMessage) },
-                onRetryQueued = viewModel::retryQueued, onResumeQueue = viewModel::resumeQueue,
-                onCustomCsv = { viewModel.externalHandoff = true; customCsvLauncher.launch(arrayOf("*/*")) },
-                onExportReport = viewModel::prepareReport,
-                onImportQr = { selectedTab = 0; viewModel.openQrImport() },
-                modifier = Modifier.padding(padding)
-            )
-        } else if (selectedTab == 1) {
-            FormatsGuideScreen(modifier = Modifier.padding(padding))
         } else {
-            SettingsScreen(appearance, appearanceSettings::setMode, appearanceSettings::setPalette,
-                appearanceSettings::setPureBlack, appearanceSettings::reset,
-                appearanceSettings::setPaletteTuning, appearanceSettings::setCustomColors, appearanceSettings::setInterfaceScale,
-                modifier = Modifier.padding(padding), onBack = { selectedTab = 0 })
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.surface,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    if (selectedTab != 2) {
+                        RosettaTopBar(
+                            onOpenSettings = { selectedTab = 2 },
+                            stagedCount = staging.items.size,
+                            isDirty = staging.dirty
+                        )
+                    }
+                },
+                bottomBar = {
+                    RosettaNavigation(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it },
+                        stagedCount = staging.items.size
+                    )
+                }
+            ) { padding ->
+                AnimatedContent(
+                    targetState = selectedTab,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(spatialSpec) { direction * (it / 10) } +
+                            scaleIn(scaleSpec, initialScale = 0.97f) +
+                            fadeIn(effectsSpec)) togetherWith
+                            (slideOutHorizontally(spatialSpec) { -direction * (it / 12) } +
+                                scaleOut(scaleSpec, targetScale = 0.98f) +
+                                fadeOut(effectsSpec))
+                    },
+                    label = "mainTabTransition"
+                ) { tab ->
+                    when (tab) {
+                        0 -> ConverterScreen(
+                            staging = staging,
+                            ui = ui,
+                            onImportCxf = { append -> viewModel.importViaCxf(activity, append) },
+                            onPickFile = { append ->
+                                pendingAppendMode = append
+                                viewModel.externalHandoff = true
+                                openDocumentLauncher.launch(arrayOf("*/*"))
+                            },
+                            onSelectImportOverride = viewModel::setImportFormatOverride,
+                            onSelectTargetFormat = viewModel::setTargetFormat,
+                            onOpenInspector = { showInspector = true },
+                            onExportFile = { viewModel.beginPickerExport(false) },
+                            onShareFile = { viewModel.beginPickerExport(true) },
+                            onSaveDownloads = viewModel::beginDownloadsExport,
+                            onRefreshCxf = { viewModel.refreshCxfRegistration(context) },
+                            onWipeAll = { viewModel.requestWipe(context, wipeMessage) },
+                            onRetryQueued = viewModel::retryQueued,
+                            onResumeQueue = viewModel::resumeQueue,
+                            onCustomCsv = {
+                                viewModel.externalHandoff = true
+                                customCsvLauncher.launch(arrayOf("*/*"))
+                            },
+                            onExportReport = viewModel::prepareReport,
+                            onImportQr = { selectedTab = 0; viewModel.openQrImport() }
+                        )
+
+                        1 -> FormatsGuideScreen()
+
+                        else -> SettingsScreen(
+                            appearance = appearance,
+                            onMode = appearanceSettings::setMode,
+                            onPalette = appearanceSettings::setPalette,
+                            onPureBlack = appearanceSettings::setPureBlack,
+                            onReset = appearanceSettings::reset,
+                            onTuning = appearanceSettings::setPaletteTuning,
+                            onCustomColors = appearanceSettings::setCustomColors,
+                            onScale = appearanceSettings::setInterfaceScale,
+                            onBack = { selectedTab = 0 }
+                        )
+                    }
+                }
+            }
         }
     }
 
     if (ui.incomingFiles.isNotEmpty()) AlertDialog(
         onDismissRequest = { viewModel.resolveIncoming(null) },
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(32.dp),
         title = { Text(if (isZh) "如何导入新文件？" else "Import new files") },
         text = {
             Text(
@@ -260,7 +339,10 @@ private fun RosettaPassMainShell(
             )
         },
         confirmButton = {
-            Button(onClick = { viewModel.resolveIncoming(true) }) { Text(if (isZh) "追加" else "Add") }
+            Button(
+                onClick = { viewModel.resolveIncoming(true) },
+                shapes = ButtonDefaults.shapes()
+            ) { Text(if (isZh) "追加" else "Add") }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -272,7 +354,7 @@ private fun RosettaPassMainShell(
 
     if (ui.confirmWipe) AlertDialog(
         onDismissRequest = viewModel::dismissWipe,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(32.dp),
         title = { Text(if (isZh) "清空尚未保存的数据？" else "Clear unsaved data?") },
         text = {
             Text(
@@ -283,6 +365,7 @@ private fun RosettaPassMainShell(
         confirmButton = {
             Button(
                 onClick = { viewModel.wipeAll(context, wipeMessage) },
+                shapes = ButtonDefaults.shapes(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
@@ -309,14 +392,27 @@ private fun RosettaPassMainShell(
         )
     }
 
-    ui.pendingCsv?.let { pending -> takagi.ru.rosettapass.ui.components.CsvMappingEditor(pending, ui.isBusy,
-        { viewModel.confirmCsv(context, it) }, viewModel::dismissCsv) }
+    ui.pendingCsv?.let { pending ->
+        takagi.ru.rosettapass.ui.components.CsvMappingEditor(
+            pending,
+            ui.isBusy,
+            { viewModel.confirmCsv(context, it) },
+            viewModel::dismissCsv
+        )
+    }
 
     ui.pendingExportReview?.let { reports ->
-        val losses = reports.count { row -> row.failed || row.outputCount == 0 || row.fields.any { it.outcome in setOf(takagi.ru.rosettapass.codec.FieldOutcome.LOST, takagi.ru.rosettapass.codec.FieldOutcome.CHANGED) } }
+        val losses = reports.count { row ->
+            row.failed || row.outputCount == 0 || row.fields.any {
+                it.outcome in setOf(
+                    takagi.ru.rosettapass.codec.FieldOutcome.LOST,
+                    takagi.ru.rosettapass.codec.FieldOutcome.CHANGED
+                )
+            }
+        }
         AlertDialog(
             onDismissRequest = viewModel::dismissExportReview,
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(32.dp),
             title = { Text(if (isZh) "确认转换检查" else "Confirm conversion review") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -334,7 +430,11 @@ private fun RosettaPassMainShell(
                 }
             },
             confirmButton = {
-                Button(onClick = viewModel::confirmExportReview, enabled = reports.none { it.failed }) {
+                Button(
+                    onClick = viewModel::confirmExportReview,
+                    enabled = reports.none { it.failed },
+                    shapes = ButtonDefaults.shapes()
+                ) {
                     Text(if (isZh) "确认并继续" else "Confirm and continue")
                 }
             },
@@ -345,8 +445,16 @@ private fun RosettaPassMainShell(
     }
 
     ui.pendingMerge?.let { plan ->
-        ImportMergeReview(plan, ui.mergeChoices, viewModel::chooseMerge,
-            { viewModel.confirmMerge(context) }, viewModel::cancelMerge, viewModel::chooseAllMerges, ui.mergeFields, viewModel::chooseMergeField)
+        ImportMergeReview(
+            plan,
+            ui.mergeChoices,
+            viewModel::chooseMerge,
+            { viewModel.confirmMerge(context) },
+            viewModel::cancelMerge,
+            viewModel::chooseAllMerges,
+            ui.mergeFields,
+            viewModel::chooseMergeField
+        )
     }
 
     ui.pendingUnlock?.let { pending ->

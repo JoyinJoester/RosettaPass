@@ -1,22 +1,42 @@
 package takagi.ru.rosettapass.ui.components
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import takagi.ru.rosettapass.state.ConverterUiState
 import takagi.ru.rosettapass.state.OperationPhase
-import takagi.ru.rosettapass.ui.icons.rounded.*
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OperationProgressDialog(ui: ConverterUiState, onCancel: () -> Unit) {
     if (!ui.isBusy) return
@@ -43,53 +63,57 @@ fun OperationProgressDialog(ui: ConverterUiState, onCancel: () -> Unit) {
         OperationPhase.QR -> if (zh) "正在识别二维码" else "Reading QR codes"
         else -> if (zh) "正在处理" else "Processing"
     }
-    val icon = when (ui.busyPhase) {
-        OperationPhase.DECRYPTING -> Icons.Rounded.EnhancedEncryption
-        OperationPhase.VERIFYING -> Icons.Rounded.Verified
-        OperationPhase.SAVING -> Icons.Rounded.SaveAlt
-        OperationPhase.QR -> Icons.Rounded.QrCode2
-        else -> Icons.Rounded.SwapHoriz
-    }
     AlertDialog(
         onDismissRequest = { if (ui.canCancel && !ui.isCancelling) onCancel() },
-        shape = RoundedCornerShape(28.dp),
-        icon = { Icon(icon, contentDescription = null) },
-        title = { Text(title) },
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            // Signature Material 3 Expressive morphing-polygon loader
+            ContainedLoadingIndicator()
+        },
+        title = {
+            AnimatedContent(
+                targetState = title,
+                transitionSpec = {
+                    (slideInVertically { it / 2 } + fadeIn()) togetherWith
+                        (slideOutVertically { -it / 2 } + fadeOut())
+                },
+                label = "operationPhaseTitle"
+            ) { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
         text = {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .testTag("operation_progress"),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                LinearProgressIndicator(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = if (zh) "已用 $elapsed 秒" else "Elapsed: $elapsed s",
+                    style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary
                 )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MetaPill(
-                        text = if (zh) "已用 $elapsed 秒" else "Elapsed: $elapsed s",
-                        mono = true
-                    )
-                }
                 if (ui.isCancelling) {
                     Text(
                         text = if (zh) "正在等待当前读写或解密步骤结束，结果不会加入暂存。"
                         else "Waiting for the current read or cryptographic step to finish. Its result will be discarded.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 } else if (ui.canCancel) {
                     Text(
                         text = if (zh) "取消会保留已有暂存数据。" else "Cancelling keeps your staged data.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -99,6 +123,7 @@ fun OperationProgressDialog(ui: ConverterUiState, onCancel: () -> Unit) {
                 TextButton(
                     onClick = onCancel,
                     enabled = !ui.isCancelling,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.testTag("cancel_operation")
                 ) {
                     Text(if (zh) "取消操作" else "Cancel operation")
