@@ -55,6 +55,7 @@ python tools/verify-attachment-export.py
 
 功能与验证记录：
 
+- [迁移工作台使用说明](docs/migration-workbench.md)
 - [1.3.0 实施进度与验收边界](docs/implementation-status.md)
 - [历史产品审查、15 个工作包与 MuMu 验收](docs/product-audit-2026-12-07.md)
 - [全部格式的支持方向、互通证据与限制](docs/format-coverage.md)

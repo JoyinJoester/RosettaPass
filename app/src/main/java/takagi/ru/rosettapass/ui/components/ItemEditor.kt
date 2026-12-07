@@ -22,12 +22,14 @@ fun ItemEditor(item: VaultItem, save: (VaultItem) -> Unit, close: () -> Unit) {
     val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
     var draft by remember(item.id) { mutableStateOf(item) }
     var urls by remember(item.id) { mutableStateOf(item.urls.joinToString("\n")) }
+    var tags by remember(item.id) { mutableStateOf(item.tags.joinToString("\n")) }
     var reveal by remember { mutableStateOf(false) }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(Modifier.fillMaxSize(), topBar = { TopAppBar(title = { Text(if(zh) "编辑记录" else "Edit record") }) },
             bottomBar = { Row(Modifier.navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onClick = close) { Text(if(zh) "取消" else "Cancel") }
-                Button(onClick = { save(draft.copy(urls = urls.lines().filter { it.isNotEmpty() }, modifiedAt = System.currentTimeMillis())); close() }) {
+                Button(onClick = { save(draft.copy(urls = urls.lines().filter { it.isNotEmpty() },
+                    tags = tags.lines().filter(String::isNotEmpty).distinct(), modifiedAt = System.currentTimeMillis())); close() }) {
                     Text(if(zh) "保存修改" else "Save changes")
                 }
             } }) { padding ->
@@ -41,7 +43,7 @@ fun ItemEditor(item: VaultItem, save: (VaultItem) -> Unit, close: () -> Unit) {
                 OutlinedTextField(urls, { urls = it }, label = { Text(if(zh) "网址，每行一个" else "URLs, one per line") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(draft.folder, { draft = draft.copy(folder = it) }, label = { Text(if(zh) "分组" else "Folder") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(draft.notes, { draft = draft.copy(notes = it) }, label = { Text(if(zh) "备注" else "Notes") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(draft.tags.joinToString("\n"), { draft = draft.copy(tags = it.lines().filter(String::isNotEmpty).distinct()) },
+                OutlinedTextField(tags, { tags = it },
                     label = { Text(if(zh) "标签，每行一个" else "Tags, one per line") }, modifier = Modifier.fillMaxWidth())
                 draft.structuredFields.forEach { (key, value) ->
                     OutlinedTextField(value, { draft = draft.copy(structuredFields = draft.structuredFields + (key to it)) },

@@ -26,23 +26,42 @@
 本次仅使用专用 MuMu 索引 2（RosettaPassAcceptance，Android 15/API 35，x86_64）及合成数据。
 只用 ADB、instrumentation、UiAutomator 操作 Android，不使用电脑鼠标，不触碰索引 0 或其他模拟器。
 
-- JVM：96 项通过；kotpass：11 项通过。
+- JVM：97 项通过；kotpass：11 项通过。
 - lintRelease：0 错误、42 条建议，依赖更新/版本目录等建议仍保留。
 - 独立 PyKeePass：附件字节、标签、历史版本及 UUID 一致。
 - Bitwarden 官方 2026.11.1 解析器：14 条检查通过，包括既有 13 条格式路径和原生身份与 SSH 字段，脚本 `tools/verify-official-importers.cjs`。
 - 独立 Python ZIP/JSON：1PUX 同名附件的不同字节、Document 引用、路径和大小校验通过，脚本 `tools/verify-attachment-export.py`。
-- MuMu debug：11 项通过，含下载落盘、CSV 特殊字符、队列失败继续、撤销、跨页面清空、过期清空、过期导出审查拒绝及有损导出保留未保存标记。
+- MuMu debug：原有 11 项通过，含下载落盘、CSV 特殊字符、队列失败继续、撤销、跨页面清空、过期清空、过期导出审查拒绝及有损导出保留未保存标记；另增加标签逐行输入 UI 回归，1 项通过。
 - 最终 R8 release：后台锁定/系统 PIN 解锁、原版 KeePassDX 4.5.9 打开转换后的 KDBX 两项通过。KeePassDX 使用接收端正常 ACTION_VIEW 临时读取授权；核对两条标题与用户名，不替代其 SAF 选择器路径。
-- 最终 release 14 项工作台回归与远端 CI 仍在执行，结果完成后追加；不能用编译通过代替。
+- R8 release 14 项工作台回归全部通过（496.875 秒）：编辑/撤销/向导/OTP、CSV 模板、字段合并、语言/隐私、连续分享、Monica 加密、外观、Google 二维码、浏览器、慢读取取消、相机生命周期、一万条凭证、下载报告及九份原生备份。
+- 随后的来源核算补丁增加 Proton 附件/降级计数和被跳过 Bitwarden 记录的历史计数；新包的原生备份、下载报告、系统锁定、KeePassDX 四项复核通过（294.628 秒）。标签编辑修正后的最终 release 编辑/撤销/向导/OTP 回归通过（31.466 秒）；云端 release 回归仍在执行。
 - MuMu 原生另存为仍失败；KeePassDX 自身的文件选择器同样因未取得 URI 权限失败，保留失败日志。
 
 本机测试签名 APK：6,638,171 字节（6.33 MiB），四种 ABI；v2/v3 签名通过，没有网络及存储权限。
-SHA256：`da1f9173c6e722bcc1cdc215bb59bf641d81f4aacff5b5037325676bf4fcdbe5`。
+最终标签编辑修正产物 SHA256：`ab3f0942721aabcf5f02a6626a93c8623bad52f6fd226d0ca9e29ffc8aefc6ea`。
 
 验收脚本：`tools/run-release-e2e.py`，默认 14 项工作台 + 5 项 SAF，用 `--serial` 指定专用设备，
 检查实际测试结果而非 ADB 退出码。CI 对 API 32/35 分别运行 debug 和 R8 release，
 并使用固定版本的 Bitwarden 官方解析器、PyKeePass 和独立 ZIP/JSON 验证。
 所有密码、OTP、附件与账号样本均为合成数据；正式发布签名未配置。
+
+远端 [CI 47766621964](https://github.com/JoyinJoester/RosettaPass/actions/runs/47766621964)：
+构建/JVM/lint/官方解析器/独立附件检查通过，API 32 与 API 35 debug 设备测试通过；release 设备测试仍在执行。
+首次云端运行暴露的旧 SDK `tools` 包和测试模块 SDK 版本不一致问题已修正，不依赖本机 SDK 缓存。
+
+本地证据：
+
+- `build/workbench-final-release/instrumentation.log`：14 项 release 完整回归。
+- `build/workbench-mumu-delivery-verification.log`：来源核算修正后的四项复核。
+- `build/workbench-mumu-editor-tags.log`：标签换行输入设备测试。
+- `build/workbench-mumu-editor-release.log`：最终 release 编辑/撤销/向导/OTP 复核。
+- `build/workbench-mumu-debug-final.log`：debug 11 项。
+- `build/workbench-mumu-keepass-native.log`、`build/keepass-permission-diagnostics.log`：KeePassDX SAF 失败。
+- `build/workbench-mumu-release-regression.log`：原生 CreateDocument 失败。
+- `build/workbench-apk-check.json`、`build/workbench-apk-signature.txt`：体积/权限/ABI/SHA256 与签名。
+
+检查 crash 缓冲未发现 RosettaPass 崩溃；MuMu 的 `app_process` / `uiautomator` 辅助命令退出时有 SIGSEGV，
+不能把该环境的日志说成完全无崩溃，也不能将它误记为 RosettaPass 闪退。
 
 ## 交付约束
 

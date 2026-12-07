@@ -66,9 +66,15 @@ public class ReleaseWorkflowTest {
     }
     private void write(String name,String text) throws Exception { Files.write(new File(documents,name).toPath(),text.getBytes(StandardCharsets.UTF_8)); }
     private void entry(ZipOutputStream z,String name,String text) throws Exception { z.putNextEntry(new ZipEntry(name)); z.write(text.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
+    private UiObject2 findTextOrDescription(Pattern pattern) {
+        UiObject2 match=device.findObject(By.text(pattern));
+        return match != null ? match : device.findObject(By.desc(pattern));
+    }
     private UiObject2 find(String text) throws Exception {
-        BySelector selector=By.text(Pattern.compile(text));
+        Pattern pattern=Pattern.compile(text);
+        BySelector selector=By.text(pattern);
         UiObject2 obj=device.wait(Until.findObject(selector),2000);
+        if(obj==null) obj=findTextOrDescription(pattern);
         if (obj == null && text.equals("Rosetta E2E Receiver")) {
             // A fresh Android sharesheet may initially show only its first row of apps.
             UiObject2 drag = device.findObject(By.res("android:id/drag"));
@@ -83,7 +89,7 @@ public class ReleaseWorkflowTest {
             UiObject2 scroll = device.findObject(By.scrollable(true));
             if (scroll != null) {
                 scroll.scroll(Direction.UP, 10f);
-                for (int n = 0; n < 12 && (obj = device.findObject(selector)) == null; n++) {
+                for (int n = 0; n < 12 && (obj = findTextOrDescription(pattern)) == null; n++) {
                     scroll = device.findObject(By.scrollable(true));
                     if (scroll == null) break;
                     scroll.scroll(Direction.DOWN, 0.65f);
@@ -91,6 +97,7 @@ public class ReleaseWorkflowTest {
             }
         }
         if(obj==null) obj=device.wait(Until.findObject(selector),5000);
+        if(obj==null) obj=findTextOrDescription(pattern);
         if(obj==null) {
             device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure.xml"));
             device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure-" + testName.getMethodName() + ".xml"));
