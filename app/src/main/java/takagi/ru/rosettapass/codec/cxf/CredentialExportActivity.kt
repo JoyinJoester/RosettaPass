@@ -53,6 +53,9 @@ import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.codec.FormatRegistry
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.ItemType
+import takagi.ru.rosettapass.model.VaultBundle
+import takagi.ru.rosettapass.state.CsvVaultStore
+import takagi.ru.rosettapass.state.SavedCsvVaultSummary
 import takagi.ru.rosettapass.state.StagingRepository
 import takagi.ru.rosettapass.ui.components.UnlockFileDialog
 import takagi.ru.rosettapass.ui.theme.RosettaPassTheme
@@ -110,6 +113,23 @@ class CredentialExportActivity : takagi.ru.rosettapass.SessionActivity() {
         val loginCount = selected.count { it.type == ItemType.LOGIN }
         val passkeyCount = selected.count { it.passkey != null }
         val totpCount = selected.count { it.totp != null }
+        val isZh = resources.configuration.locales[0].language.startsWith("zh")
+        val csvStore = remember { CsvVaultStore.forContext(this) }
+        var savedCsvVaults by remember { mutableStateOf<List<SavedCsvVaultSummary>>(emptyList()) }
+        var loadedCsvVaultId by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(Unit) {
+            val list = withContext(Dispatchers.IO) { csvStore.listSummaries() }
+            savedCsvVaults = list
+            // If RAM is empty (e.g. background process died after organizing CSV), auto-load the CXF-ready stored CSV vault for confirmation!
+            if (StagingRepository.state.value.items.isEmpty()) {
+                val ready = withContext(Dispatchers.IO) { csvStore.loadCxfReadyVault() }
+                if (ready != null && ready.items.isNotEmpty()) {
+                    StagingRepository.replaceWith(VaultBundle(ready.name, FormatId.CHROME_CSV, ready.items))
+                    loadedCsvVaultId = ready.id
+                }
+            }
+        }
 
         val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             viewModel.externalHandoff = false
@@ -260,6 +280,66 @@ class CredentialExportActivity : takagi.ru.rosettapass.SessionActivity() {
                                 if (loginCount > 0) CountBadge(stringResource(R.string.type_login), loginCount)
                                 if (passkeyCount > 0) CountBadge(stringResource(R.string.type_passkey), passkeyCount)
                                 if (totpCount > 0) CountBadge(stringResource(R.string.type_totp), totpCount)
+                            }
+                        }
+                    }
+                }
+
+                if (savedCsvVaults.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isZh) "已加密暂存的 CSV 整理库" else "Saved encrypted CSV vaults",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            savedCsvVaults.forEach { summary ->
+                                val isLoaded = loadedCsvVaultId == summary.id
+                                Surface(
+                                    onClick = {
+                                        if (!busy) {
+                                            lifecycleScope.launch {
+                                                val loaded = withContext(Dispatchers.IO) { csvStore.loadVault(summary.id) }
+                                                if (loaded != null) {
+                                                    StagingRepository.replaceWith(VaultBundle(loaded.name, FormatId.CHROME_CSV, loaded.items))
+                                                    loadedCsvVaultId = loaded.id
+                                                    errorText = null
+                                                }
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isLoaded) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(summary.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                text = if (isZh) "${summary.itemCount} 条记录" else "${summary.itemCount} items",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isLoaded) (if (isZh) "已载入" else "Loaded")
+                                            else (if (isZh) "载入发送" else "Load"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

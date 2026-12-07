@@ -85,6 +85,8 @@ import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.codec.FormatRegistry
 import takagi.ru.rosettapass.model.VaultBundle
 import takagi.ru.rosettapass.model.VaultItem
+import androidx.compose.runtime.LaunchedEffect
+import takagi.ru.rosettapass.state.CsvVaultStore
 import takagi.ru.rosettapass.state.StagingRepository
 import takagi.ru.rosettapass.state.VaultToolsEngine
 import takagi.ru.rosettapass.ui.components.ExpressiveShapeIcon
@@ -98,9 +100,10 @@ import takagi.ru.rosettapass.ui.icons.rounded.Layers
 import takagi.ru.rosettapass.ui.icons.rounded.Description
 import takagi.ru.rosettapass.ui.icons.rounded.GridView
 import takagi.ru.rosettapass.ui.icons.rounded.Key
+import takagi.ru.rosettapass.ui.icons.rounded.TableChart
 import takagi.ru.rosettapass.ui.icons.rounded.VerifiedUser
 
-private enum class ToolPage { HUB, DEDUP, ORGANIZE, DIFF, VERIFY, HEALTH, SHAMIR, EMERGENCY }
+private enum class ToolPage { HUB, CSV_ORGANIZER, DEDUP, ORGANIZE, DIFF, VERIFY, HEALTH, SHAMIR, EMERGENCY }
 
 private data class PendingBackupDecode(
     val bytes: ByteArray,
@@ -144,6 +147,12 @@ fun ToolsScreen(
                 staging = staging,
                 isZh = isZh,
                 onOpen = { page = it }
+            )
+            ToolPage.CSV_ORGANIZER -> CsvOrganizerToolPage(
+                staging = staging,
+                isZh = isZh,
+                onBack = { page = ToolPage.HUB },
+                onOpenWorkbench = onOpenWorkbench
             )
             ToolPage.DEDUP -> DeduplicateToolPage(
                 staging = staging,
@@ -198,6 +207,11 @@ private fun ToolsHub(
     isZh: Boolean,
     onOpen: (ToolPage) -> Unit
 ) {
+    val context = LocalContext.current
+    var savedCsvCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        savedCsvCount = withContext(Dispatchers.IO) { CsvVaultStore.forContext(context).listSummaries().size }
+    }
     val dupCount = remember(staging.items) { VaultToolsEngine.findDuplicateGroups(staging.items).size }
     val healthReport = remember(staging.items) {
         if (staging.items.isEmpty()) null else VaultToolsEngine.scanHealth(staging.items)
@@ -219,6 +233,17 @@ private fun ToolsHub(
 
             SettingsSection(title = if (isZh) "数据清洗与整理" else "Clean & organize") {
                 ToolRow(
+                    title = if (isZh) "CSV 整理与 CXF 导入" else "CSV organizer & CXF",
+                    subtitle = if (isZh) "映射编辑 CSV、加密暂存本地并 CXF 直传 Monica" else "Map, clean, store encrypted CSV & send via CXF",
+                    icon = Icons.Rounded.TableChart,
+                    polygon = MaterialShapes.Cookie9Sided,
+                    activePolygon = MaterialShapes.SoftBurst,
+                    badge = if (savedCsvCount > 0) "$savedCsvCount" else null,
+                    onClick = { onOpen(ToolPage.CSV_ORGANIZER) },
+                    index = 0,
+                    count = 4
+                )
+                ToolRow(
                     title = if (isZh) "重复项清理" else "Deduplicate & clean",
                     subtitle = if (isZh) "合并重复账号、清理空项与网址" else "Merge duplicates, empty logins & URLs",
                     icon = Icons.Rounded.DeleteSweep,
@@ -226,8 +251,8 @@ private fun ToolsHub(
                     activePolygon = MaterialShapes.SoftBurst,
                     badge = if (dupCount > 0) "$dupCount" else null,
                     onClick = { onOpen(ToolPage.DEDUP) },
-                    index = 0,
-                    count = 3
+                    index = 1,
+                    count = 4
                 )
                 ToolRow(
                     title = if (isZh) "分组拆分与批量整理" else "Split & batch organize",
@@ -236,8 +261,8 @@ private fun ToolsHub(
                     polygon = MaterialShapes.Clover4Leaf,
                     activePolygon = MaterialShapes.Cookie9Sided,
                     onClick = { onOpen(ToolPage.ORGANIZE) },
-                    index = 1,
-                    count = 3
+                    index = 2,
+                    count = 4
                 )
                 ToolRow(
                     title = if (isZh) "导入前体检" else "Vault hygiene check",
@@ -250,8 +275,8 @@ private fun ToolsHub(
                         if (issues > 0) "$issues" else null
                     },
                     onClick = { onOpen(ToolPage.HEALTH) },
-                    index = 2,
-                    count = 3
+                    index = 3,
+                    count = 4
                 )
             }
 

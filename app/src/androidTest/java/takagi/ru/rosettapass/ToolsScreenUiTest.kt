@@ -7,6 +7,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import takagi.ru.rosettapass.state.CsvVaultStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Before
@@ -20,7 +24,7 @@ class ToolsScreenUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Before fun setup() { compose.runOnIdle { StagingRepository.clear() } }
-    @After fun cleanup() { compose.runOnIdle { StagingRepository.clear() } }
+    @After fun cleanup() { compose.runOnIdle { StagingRepository.clear(); CsvVaultStore.forContext(compose.activity).deleteAll() } }
 
     private fun isZh(): Boolean =
         compose.activity.resources.configuration.locales[0].language.startsWith("zh")
@@ -84,5 +88,39 @@ class ToolsScreenUiTest {
         compose.waitForIdle()
         compose.onNodeWithText(if (zh) "相机扫码" else "Scan QR").assertIsDisplayed()
         assert(compose.onAllNodesWithText(if (zh) "识别图片" else "From image").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun csvOrganizerPasteSaveEncryptedAndPrepareCxfForMonica() {
+        val zh = isZh()
+        compose.onNodeWithText(compose.activity.getString(R.string.nav_tools)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(if (zh) "CSV 整理与 CXF 导入" else "CSV organizer & CXF")
+            .performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // Paste CSV text
+        compose.onNodeWithText(if (zh) "粘贴表格" else "Paste CSV").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("title,username,password,url\nGitHub,me@example.com,***,https://github.com")
+            .performTextInput("标题,账号,密码,网址\nGitHub,alice@example.com,Pass#2026!,https://github.com/login")
+        compose.onNodeWithText(if (zh) "下一步映射列" else "Map columns").performClick()
+        compose.waitForIdle()
+
+        // Parse into CSV organizer
+        compose.onNodeWithText(if (zh) "解析并进入 CSV 整理" else "Parse & open organizer").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("GitHub").assertIsDisplayed()
+
+        // Save encrypted & mark ready for CXF import into Monica
+        compose.onNodeWithText(if (zh) "CXF 导入 Monica" else "CXF to Monica").performClick()
+        compose.waitUntil(5000) { StagingRepository.state.value.items.size == 1 }
+
+        val stored = CsvVaultStore.forContext(compose.activity).loadCxfReadyVault()
+        assertNotNull(stored)
+        assertEquals(1, stored!!.items.size)
+        assertEquals("GitHub", stored.items.single().title)
+        assertEquals("Pass#2026!", stored.items.single().password)
     }
 }
