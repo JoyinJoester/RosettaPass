@@ -164,6 +164,9 @@ public class ReleaseWorkflowTest {
         for(int attempt=0;attempt<3;attempt++) {
             try {
                 device.waitForIdle();
+                if(text.equals("保存到下载目录|Save to Downloads") && findTextOrDescription(Pattern.compile(text))==null) {
+                    click("更多导出方式|More export options");
+                }
                 UiObject2 target = find(text);
                 if (APP.equals(target.getApplicationPackage())) {
                     UiObject2 row=target;

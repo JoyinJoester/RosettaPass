@@ -78,17 +78,18 @@ class ConverterUiTest {
         }
     }
 
-    private fun screenshot(name: String) {
+    private fun screenshot(name: String): Bitmap {
         compose.waitForIdle()
         val bitmap = compose.onNodeWithTag("showcase").captureToImage().asAndroidBitmap()
         val directory = File(compose.activity.getExternalFilesDir(null), "ui-preview").apply { mkdirs() }
         File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return bitmap
     }
 
     @Test fun importSelectAndExportWithSearchableFormatPicker() {
         render()
         screenshot("home-light")
-        compose.onNodeWithText("从其他应用接收").performClick()
+        compose.onNodeWithText("从其他应用接收").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, cxfImports) }
         compose.onNodeWithText("Monica", useUnmergedTree = true).performScrollTo().performClick()
         compose.onNodeWithText("Monica-backup.zip").assertExists()
@@ -143,5 +144,32 @@ class ConverterUiTest {
         compose.onNodeWithText("Safari / Apple 密码 CSV").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextReplacement("Brave")
         compose.onNodeWithText("Chrome / Edge 浏览器 CSV").assertIsDisplayed()
+    }
+
+    @Test fun captureActualImportTransition() {
+        compose.mainClock.autoAdvance = false
+        render()
+        compose.mainClock.advanceTimeBy(1000)
+        val restingFrame = screenshot("motion-press-00")
+        compose.onNodeWithText("打开备份文件").performTouchInput { down(center) }
+        var pressedFrame: Bitmap? = null
+        for (frame in 1..6) {
+            compose.mainClock.advanceTimeBy(48)
+            pressedFrame = screenshot("motion-press-${frame.toString().padStart(2, '0')}")
+        }
+        assertFalse("Held import button should visibly change shape", restingFrame.sameAs(requireNotNull(pressedFrame)))
+        screenshot("motion-import-00")
+        compose.onNodeWithText("打开备份文件").performTouchInput { up() }
+        var earlyFrame: Bitmap? = null
+        for (frame in 1..12) {
+            compose.mainClock.advanceTimeBy(48)
+            val bitmap = screenshot("motion-import-${frame.toString().padStart(2, '0')}")
+            if (frame == 1) earlyFrame = bitmap
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        compose.onNodeWithText("转换并保存").assertIsDisplayed().assertIsEnabled()
+        val settledFrame = screenshot("motion-import-13")
+        assertFalse("Import should visibly transition before settling", requireNotNull(earlyFrame).sameAs(settledFrame))
+        compose.mainClock.autoAdvance = true
     }
 }
