@@ -42,7 +42,13 @@ fun SettingsScreen(
         Scaffold(modifier = modifier, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
             SettingsSubpageTopBar(stringResource(R.string.nav_settings), onBack)
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp)
+            ) {
                 WorkflowSettingsSection()
                 SettingsSection(title = stringResource(R.string.settings_title)) {
                     SettingsItem(

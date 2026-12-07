@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import takagi.ru.rosettapass.state.ConverterViewModel
@@ -196,8 +198,22 @@ private fun RosettaPassMainShell(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { if (selectedTab != 2) RosettaTopBar(onOpenSettings = { selectedTab = 2 }) },
-        bottomBar = { RosettaNavigation(selectedTab = selectedTab, onSelectTab = { selectedTab = it }) }
+        topBar = {
+            if (selectedTab != 2) {
+                RosettaTopBar(
+                    onOpenSettings = { selectedTab = 2 },
+                    stagedCount = staging.items.size,
+                    isDirty = staging.dirty
+                )
+            }
+        },
+        bottomBar = {
+            RosettaNavigation(
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it },
+                stagedCount = staging.items.size
+            )
+        }
     ) { padding ->
         if (selectedTab == 0) {
             ConverterScreen(
@@ -233,20 +249,50 @@ private fun RosettaPassMainShell(
         }
     }
 
-    if (ui.incomingFiles.isNotEmpty()) AlertDialog(onDismissRequest = { viewModel.resolveIncoming(null) },
+    if (ui.incomingFiles.isNotEmpty()) AlertDialog(
+        onDismissRequest = { viewModel.resolveIncoming(null) },
+        shape = RoundedCornerShape(28.dp),
         title = { Text(if (isZh) "如何导入新文件？" else "Import new files") },
-        text = { Text(if (isZh) "追加会合并现有记录；替换会移除当前暂存，导入成功后可撤销。" else "Add merges with staged records. Replace removes current staging after a successful import; you can undo it.") },
-        confirmButton = { TextButton(onClick = { viewModel.resolveIncoming(true) }) { Text(if (isZh) "追加" else "Add") } },
-        dismissButton = { Row {
-            TextButton(onClick = { viewModel.resolveIncoming(false) }) { Text(if (isZh) "替换" else "Replace") }
-            TextButton(onClick = { viewModel.resolveIncoming(null) }) { Text(if (isZh) "取消" else "Cancel") }
-        } })
+        text = {
+            Text(
+                if (isZh) "追加会合并现有记录；替换会移除当前暂存，导入成功后可撤销。"
+                else "Add merges with staged records. Replace removes current staging after a successful import; you can undo it."
+            )
+        },
+        confirmButton = {
+            Button(onClick = { viewModel.resolveIncoming(true) }) { Text(if (isZh) "追加" else "Add") }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { viewModel.resolveIncoming(false) }) { Text(if (isZh) "替换" else "Replace") }
+                TextButton(onClick = { viewModel.resolveIncoming(null) }) { Text(if (isZh) "取消" else "Cancel") }
+            }
+        }
+    )
 
-    if (ui.confirmWipe) AlertDialog(onDismissRequest = viewModel::dismissWipe,
+    if (ui.confirmWipe) AlertDialog(
+        onDismissRequest = viewModel::dismissWipe,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(if (isZh) "清空尚未保存的数据？" else "Clear unsaved data?") },
-        text = { Text(if (isZh) "将清除暂存、撤销记录和分享缓存。此操作无法撤销。" else "This clears staging, undo history and shared files. It cannot be undone.") },
-        confirmButton = { TextButton(onClick = { viewModel.wipeAll(context, wipeMessage) }) { Text(if (isZh) "确认清空" else "Clear data") } },
-        dismissButton = { TextButton(onClick = viewModel::dismissWipe) { Text(if (isZh) "取消" else "Cancel") } })
+        text = {
+            Text(
+                if (isZh) "将清除暂存、撤销记录和分享缓存。此操作无法撤销。"
+                else "This clears staging, undo history and shared files. It cannot be undone."
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.wipeAll(context, wipeMessage) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) { Text(if (isZh) "确认清空" else "Clear data") }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::dismissWipe) { Text(if (isZh) "取消" else "Cancel") }
+        }
+    )
 
     if (showInspector && staging.items.isNotEmpty()) {
         ItemInspectorSheet(
@@ -268,13 +314,34 @@ private fun RosettaPassMainShell(
 
     ui.pendingExportReview?.let { reports ->
         val losses = reports.count { row -> row.failed || row.outputCount == 0 || row.fields.any { it.outcome in setOf(takagi.ru.rosettapass.codec.FieldOutcome.LOST, takagi.ru.rosettapass.codec.FieldOutcome.CHANGED) } }
-        AlertDialog(onDismissRequest = viewModel::dismissExportReview,
-            title = { Text(if(isZh) "确认转换检查" else "Confirm conversion review") },
-            text = { Column {
-                Text(if(isZh) "${reports.size} 条来源记录，预计输出 ${reports.sumOf { it.outputCount }} 条；$losses 条存在字段变化或丢失。" else "${reports.size} source records, ${reports.sumOf { it.outputCount }} projected outputs; $losses records with changed or missing fields.")
-                Text(if(isZh) "查看逐项转换检查可了解具体字段。目标应用恢复仍需单独确认。" else "Use the field review for details. Verify restoration in the destination app separately.")
-            } }, confirmButton = { TextButton(onClick = viewModel::confirmExportReview, enabled = reports.none { it.failed }) { Text(if(isZh) "确认并继续" else "Confirm and continue") } },
-            dismissButton = { TextButton(onClick = viewModel::dismissExportReview) { Text(if(isZh) "返回检查" else "Back to review") } })
+        AlertDialog(
+            onDismissRequest = viewModel::dismissExportReview,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text(if (isZh) "确认转换检查" else "Confirm conversion review") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isZh) "${reports.size} 条来源记录，预计输出 ${reports.sumOf { it.outputCount }} 条；$losses 条存在字段变化或丢失。"
+                        else "${reports.size} source records, ${reports.sumOf { it.outputCount }} projected outputs; $losses records with changed or missing fields.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        if (isZh) "查看逐项转换检查可了解具体字段。目标应用恢复仍需单独确认。"
+                        else "Use the field review for details. Verify restoration in the destination app separately.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = viewModel::confirmExportReview, enabled = reports.none { it.failed }) {
+                    Text(if (isZh) "确认并继续" else "Confirm and continue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissExportReview) { Text(if (isZh) "返回检查" else "Back to review") }
+            }
+        )
     }
 
     ui.pendingMerge?.let { plan ->

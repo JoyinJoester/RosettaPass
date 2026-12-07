@@ -5,14 +5,18 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import takagi.ru.rosettapass.state.StagingRepository
+import takagi.ru.rosettapass.ui.icons.rounded.Security
 
 object SessionGate {
     var locked by mutableStateOf(false)
@@ -81,13 +85,58 @@ abstract class SessionActivity : FragmentActivity() {
         if(!SessionGate.locked) { content(); return }
         val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if(zh) "任务已锁定" else "Session locked", style = MaterialTheme.typography.headlineMedium)
-                Button(onClick = {
-                    val intent = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("RosettaPass", if(zh) "验证设备锁屏密码以继续" else "Authenticate to continue")
-                    if(intent != null) { authenticating = true; unlock.launch(intent) }
-                }) { Text(if(zh) "解锁" else "Unlock") }
-                TextButton(onClick = { if(clearSession()) SessionGate.locked = false }) { Text(if(zh) "清空任务并返回" else "Clear task and return") }
+            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Security,
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (zh) "任务已锁定" else "Session locked",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    Text(
+                        text = if (zh) "已开启后台锁定，验证设备锁屏凭证后继续操作当前内存任务。"
+                        else "Background lock is active. Verify your device credential to resume the in-memory session.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            val intent = getSystemService(KeyguardManager::class.java)
+                                .createConfirmDeviceCredentialIntent(
+                                    "RosettaPass",
+                                    if (zh) "验证设备锁屏密码以继续" else "Authenticate to continue"
+                                )
+                            if (intent != null) {
+                                authenticating = true
+                                unlock.launch(intent)
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                    ) {
+                        Text(if (zh) "解锁" else "Unlock")
+                    }
+                    TextButton(onClick = { if (clearSession()) SessionGate.locked = false }) {
+                        Text(if (zh) "清空任务并返回" else "Clear task and return")
+                    }
+                }
             }
         }
     }

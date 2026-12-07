@@ -1,11 +1,56 @@
 package takagi.ru.rosettapass.ui.components
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import takagi.ru.rosettapass.ui.icons.rounded.*
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.ui.graphics.vector.ImageVector
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.ItemType
+import takagi.ru.rosettapass.ui.icons.rounded.*
+
+enum class FormatGroup {
+    MANAGERS,
+    BROWSERS,
+    AUTHENTICATORS,
+    EXCHANGE;
+
+    fun title(isZh: Boolean): String = when (this) {
+        MANAGERS -> if (isZh) "密码管理器" else "Password managers"
+        BROWSERS -> if (isZh) "浏览器密码" else "Browsers"
+        AUTHENTICATORS -> if (isZh) "验证器与令牌" else "Authenticators"
+        EXCHANGE -> if (isZh) "系统与开放交换" else "System & exchange"
+    }
+
+    fun icon(): ImageVector = when (this) {
+        MANAGERS -> Icons.Rounded.Key
+        BROWSERS -> Icons.Rounded.Public
+        AUTHENTICATORS -> Icons.Rounded.Timer
+        EXCHANGE -> Icons.Rounded.SwapHoriz
+    }
+}
+
+fun FormatId.group(): FormatGroup = when (this) {
+    FormatId.CHROME_CSV,
+    FormatId.VIA_CSV,
+    FormatId.FIREFOX_CSV,
+    FormatId.SAFARI_CSV -> FormatGroup.BROWSERS
+
+    FormatId.TWO_FAS_JSON,
+    FormatId.TWO_FAS_ENCRYPTED,
+    FormatId.ENTE_AUTH_TXT,
+    FormatId.ENTE_AUTH_ENCRYPTED,
+    FormatId.BITWARDEN_AUTH_JSON,
+    FormatId.BITWARDEN_AUTH_CSV,
+    FormatId.AEGIS_JSON,
+    FormatId.OTP_URI_TXT,
+    FormatId.STRATUM_BACKUP,
+    FormatId.STEAM_MAFILE -> FormatGroup.AUTHENTICATORS
+
+    FormatId.CXF_SYSTEM,
+    FormatId.CXF_JSON -> FormatGroup.EXCHANGE
+
+    else -> FormatGroup.MANAGERS
+}
 
 fun FormatId.icon(): ImageVector = when (this) {
     FormatId.MONICA_ZIP -> Icons.Rounded.Inventory2
@@ -43,5 +88,9 @@ fun ItemType.icon(): ImageVector = when (this) {
     ItemType.TOTP -> Icons.Rounded.Timer
     ItemType.NOTE -> Icons.Rounded.Description
     ItemType.CARD -> Icons.Rounded.CreditCard
-    else -> Icons.Rounded.Description
+    ItemType.IDENTITY -> Icons.Rounded.Person
+    ItemType.ADDRESS -> Icons.Rounded.Place
+    ItemType.SSH_KEY -> Icons.Rounded.Key
+    ItemType.WIFI -> Icons.Rounded.Public
+    ItemType.LICENSE -> Icons.Rounded.Verified
 }

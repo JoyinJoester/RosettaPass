@@ -251,7 +251,10 @@ class CredentialExportActivity : takagi.ru.rosettapass.SessionActivity() {
                                     Text(stringResource(R.string.exchange_export_load_file))
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 if (loginCount > 0) CountBadge(stringResource(R.string.type_login), loginCount)
                                 if (passkeyCount > 0) CountBadge(stringResource(R.string.type_passkey), passkeyCount)
                                 if (totpCount > 0) CountBadge(stringResource(R.string.type_totp), totpCount)
