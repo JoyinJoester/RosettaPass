@@ -50,4 +50,44 @@ public class StartupTest {
             instrumentation.runOnMainSync(activity::finish);
         }
     }
+
+    @Test
+    public void screenshotProtectionToggleUpdatesSecureFlagLive() {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        RosettaPassApp app = (RosettaPassApp) context.getApplicationContext();
+        takagi.ru.rosettapass.state.WorkflowConfig original = app.getWorkflow().getState().getValue();
+        Intent intent = new Intent(Intent.ACTION_MAIN)
+            .setClassName(context.getPackageName(), context.getPackageName() + ".MainActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        Activity activity = instrumentation.startActivitySync(intent);
+        try {
+            instrumentation.waitForIdleSync();
+            instrumentation.runOnMainSync(() ->
+                assertTrue((activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
+            );
+            app.getWorkflow().update(new takagi.ru.rosettapass.state.WorkflowConfig(
+                original.getLockOnBackground(),
+                original.getClearAfterMinutes(),
+                original.getShareMinutes(),
+                original.getDefaultTarget(),
+                false
+            ));
+            instrumentation.waitForIdleSync();
+            long deadline = android.os.SystemClock.uptimeMillis() + 3000;
+            boolean cleared = false;
+            while (android.os.SystemClock.uptimeMillis() < deadline && !cleared) {
+                final boolean[] holder = new boolean[1];
+                instrumentation.runOnMainSync(() ->
+                    holder[0] = (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) == 0
+                );
+                cleared = holder[0];
+                if (!cleared) android.os.SystemClock.sleep(50);
+            }
+            assertTrue("Disabling screenshot protection must clear FLAG_SECURE live", cleared);
+        } finally {
+            app.getWorkflow().update(original);
+            instrumentation.runOnMainSync(activity::finish);
+        }
+    }
 }

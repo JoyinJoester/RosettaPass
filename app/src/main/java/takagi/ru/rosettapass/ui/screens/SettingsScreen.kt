@@ -103,23 +103,14 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(top = 14.dp, bottom = 28.dp)
                 ) {
-                    Column(
-                        Modifier
+                    Text(
+                        text = stringResource(R.string.nav_settings),
+                        style = MaterialTheme.typography.headlineLargeEmphasized,
+                        modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .padding(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.nav_settings),
-                            style = MaterialTheme.typography.headlineLargeEmphasized
-                        )
-                        Text(
-                            text = if (isZh) "迁移偏好、会话安全与个性化外观" else "Migration defaults, session security & appearance",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                            .padding(bottom = 6.dp)
+                    )
 
                     WorkflowSettingsSection()
 
@@ -154,7 +145,7 @@ fun SettingsScreen(
                         SettingsItem(
                             icon = Icons.Rounded.Refresh,
                             title = stringResource(R.string.restore_appearance),
-                            subtitle = stringResource(R.string.restore_appearance_description),
+                            subtitle = if (isZh) "保留当前暂存凭证" else "Keeps staged data",
                             onClick = { resetDialog = true },
                             sectionShape = settingsSectionItemShape(0, 1),
                             polygon = MaterialShapes.Clover4Leaf,

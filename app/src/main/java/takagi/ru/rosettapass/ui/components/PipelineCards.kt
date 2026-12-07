@@ -421,37 +421,38 @@ fun TranslationBridgeCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = "${src.count}",
-                                style = MaterialTheme.typography.headlineSmallEmphasized,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            if (sources.size > 1) {
+                                Text(
+                                    text = "${src.count}",
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
-                        // Calm, readable inline accounting summary (no pill soup!)
-                        val summaryParts = buildList {
-                            if (count.complete) {
-                                add(if (isZh) "来源 ${count.total}" else "Source ${count.total}")
-                                add(if (isZh) "导入 ${count.imported}" else "Imported ${count.imported}")
+                        val showAccounting = !count.complete || count.skipped > 0 || count.downgraded > 0 ||
+                            count.attachments > 0 || count.history > 0
+                        if (showAccounting) {
+                            val summaryParts = buildList {
+                                if (!count.complete) add(if (isZh) "核算不完整" else "Incomplete count")
                                 if (count.skipped > 0) add(if (isZh) "跳过 ${count.skipped}" else "Skipped ${count.skipped}")
                                 if (count.downgraded > 0) add(if (isZh) "降级 ${count.downgraded}" else "Partial ${count.downgraded}")
-                            } else {
-                                add(if (isZh) "已导入 ${count.imported} · 核算不完整" else "Imported ${count.imported} · Incomplete count")
+                                if (count.attachments > 0) add(if (isZh) "附件 ${count.attachments}" else "Files ${count.attachments}")
+                                if (count.history > 0) add(if (isZh) "历史 ${count.history}" else "History ${count.history}")
+                            }.joinToString("  ·  ")
+                            if (summaryParts.isNotEmpty()) {
+                                Text(
+                                    text = summaryParts,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when {
+                                        count.skipped > 0 -> MaterialTheme.colorScheme.error
+                                        !count.complete -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(start = 58.dp)
+                                )
                             }
-                            if (count.attachments > 0) add(if (isZh) "附件 ${count.attachments}" else "Files ${count.attachments}")
-                            if (count.history > 0) add(if (isZh) "历史 ${count.history}" else "History ${count.history}")
-                        }.joinToString("  ·  ")
-
-                        Text(
-                            text = summaryParts,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when {
-                                count.skipped > 0 -> MaterialTheme.colorScheme.error
-                                !count.complete -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(start = 2.dp)
-                        )
+                        }
                     }
                 }
 
@@ -629,19 +630,13 @@ fun TranslationBridgeCard(
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             size = 46.dp
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = target.displayName(isZh),
-                                style = MaterialTheme.typography.titleMediumEmphasized
-                            )
-                            Text(
-                                text = target.notes(isZh),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = target.displayName(isZh),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                         Icon(
                             imageVector = Icons.Rounded.ArrowDropDown,
                             contentDescription = stringResource(R.string.change_output_format),
@@ -733,55 +728,13 @@ fun InspectSummaryCard(
                     )
                 }
 
-                // True Material 3 Expressive Wavy Progress Indicator
+                // Clean M3 Expressive wavy progress indicator
                 LinearWavyProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ItemType.entries.forEach { type ->
-                        val count = staging.items.count {
-                            it.type == type ||
-                                (type == ItemType.PASSKEY && it.passkey != null) ||
-                                (type == ItemType.TOTP && it.totp != null)
-                        }
-                        if (count > 0) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        type.icon(),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = stringResource(type.labelRes()),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "$count",
-                                        style = MaterialTheme.typography.labelMediumEmphasized,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
         if (staging.importWarnings.isNotEmpty()) {
@@ -926,7 +879,7 @@ fun FormatPickerSheet(
                         itemsIndexed(groupFormats, key = { _, format -> format.name }) { index, format ->
                             ExpressiveFormatPickRow(
                                 title = format.displayName(isZh),
-                                subtitle = format.notes(isZh),
+                                subtitle = "",
                                 icon = format.icon(),
                                 polygon = format.restingPolygon(),
                                 activePolygon = format.activePolygon(),
@@ -983,14 +936,16 @@ private fun ExpressiveFormatPickRow(
                 size = 42.dp
             )
         },
-        supportingContent = {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
+        supportingContent = if (subtitle.isNotBlank()) {
+            {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else null,
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

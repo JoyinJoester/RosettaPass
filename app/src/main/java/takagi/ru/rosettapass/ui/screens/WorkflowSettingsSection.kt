@@ -37,6 +37,7 @@ import takagi.ru.rosettapass.ui.icons.rounded.Public
 import takagi.ru.rosettapass.ui.icons.rounded.SaveAlt
 import takagi.ru.rosettapass.ui.icons.rounded.Security
 import takagi.ru.rosettapass.ui.icons.rounded.Timer
+import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,12 +98,28 @@ fun WorkflowSettingsSection() {
     // Section 2: Privacy & session security
     SettingsSection(if (zh) "隐私与会话安全" else "Privacy and security") {
         SettingsItem(
+            icon = Icons.Rounded.VisibilityOff,
+            title = if (zh) "防截屏保护" else "Screenshot protection",
+            subtitle = if (zh) (if (config.screenshotProtection) "已开启" else "已关闭，允许截屏与录屏")
+            else (if (config.screenshotProtection) "On" else "Off · screenshots allowed"),
+            onClick = { settings.update(config.copy(screenshotProtection = !config.screenshotProtection)) },
+            trailingContent = {
+                Switch(
+                    checked = config.screenshotProtection,
+                    onCheckedChange = { settings.update(config.copy(screenshotProtection = it)) }
+                )
+            },
+            sectionShape = settingsSectionItemShape(0, 5),
+            polygon = MaterialShapes.PuffyDiamond,
+            active = config.screenshotProtection
+        )
+        SettingsItem(
             icon = Icons.Rounded.Security,
             title = if (zh) "后台锁定" else "Lock on background",
-            subtitle = if (zh) "返回应用时使用设备锁屏密码解锁" else "Unlock with your device credential on return",
+            subtitle = if (zh) "返回时需设备锁屏验证" else "Require screen lock on return",
             onClick = toggleLock,
             trailingContent = { Switch(checked = config.lockOnBackground, onCheckedChange = { toggleLock() }) },
-            sectionShape = settingsSectionItemShape(0, 4),
+            sectionShape = settingsSectionItemShape(1, 5),
             polygon = MaterialShapes.Gem,
             active = config.lockOnBackground
         )
@@ -111,7 +128,7 @@ fun WorkflowSettingsSection() {
             title = if (zh) "返回时清理过期任务" else "Clear stale task on return",
             subtitle = currentTimeoutLabel,
             onClick = { showTimeoutDialog = true },
-            sectionShape = settingsSectionItemShape(1, 4),
+            sectionShape = settingsSectionItemShape(2, 5),
             polygon = MaterialShapes.Cookie6Sided
         )
         SettingsItem(
@@ -119,19 +136,19 @@ fun WorkflowSettingsSection() {
             title = if (zh) "分享文件有效期" else "Share file lifetime",
             subtitle = "${config.shareMinutes} min",
             onClick = { showShareDialog = true },
-            sectionShape = settingsSectionItemShape(2, 4),
+            sectionShape = settingsSectionItemShape(3, 5),
             polygon = MaterialShapes.Arch
         )
         SettingsItem(
             icon = Icons.Rounded.DeleteSweep,
             title = if (zh) "立即清理分享文件" else "Clear shared files now",
-            subtitle = if (zh) "撤销新读取；已被接收方保存的副本不受影响" else "Revoke new reads; copies already saved by recipients are unaffected",
+            subtitle = if (zh) "撤销尚未读取的临时文件" else "Revoke unread temp files",
             iconTint = MaterialTheme.colorScheme.error,
             onClick = {
                 ShareExportCache(context.cacheDir).clear()
                 message = if (zh) "分享文件已清理" else "Shared files cleared"
             },
-            sectionShape = settingsSectionItemShape(3, 4),
+            sectionShape = settingsSectionItemShape(4, 5),
             polygon = MaterialShapes.Slanted
         )
     }

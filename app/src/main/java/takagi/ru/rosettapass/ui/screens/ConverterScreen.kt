@@ -225,94 +225,72 @@ fun ConverterScreen(
                             )
                         }
 
-                        // M3 Expressive SegmentedListItem group for alternate import channels
                         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                            SectionLabel(if (isZh) "更多导入通道" else "More import channels")
-                            Spacer(Modifier.height(4.dp))
+                            SectionLabel(if (isZh) "更多方式" else "More")
+                            Spacer(Modifier.height(2.dp))
                             ToolRow(
                                 title = stringResource(R.string.qr_import),
-                                subtitle = if (isZh) "扫码、选图或粘贴 Google / otpauth 链接" else "Scan, choose images, or paste otpauth links",
+                                subtitle = "",
                                 icon = Icons.Rounded.QrCode2,
                                 polygon = MaterialShapes.Sunny,
                                 activePolygon = MaterialShapes.Flower,
                                 onClick = onImportQr,
                                 enabled = !ui.isBusy,
                                 index = 0,
-                                count = 3
+                                count = 4
                             )
                             ToolRow(
                                 title = if (isZh) "自定义 CSV 映射导入" else "Import with CSV mapping",
-                                subtitle = if (isZh) "指定任意列与编码，可保存无凭证模板" else "Map arbitrary columns & save credential-free templates",
+                                subtitle = "",
                                 icon = Icons.Rounded.TableChart,
                                 polygon = MaterialShapes.Slanted,
                                 activePolygon = MaterialShapes.Oval,
                                 onClick = onCustomCsv,
                                 enabled = !ui.isBusy,
                                 index = 1,
-                                count = 3
+                                count = 4
                             )
                             ToolRow(
                                 title = stringResource(R.string.action_cxf_import),
-                                subtitle = stringResource(R.string.action_cxf_import_sub),
+                                subtitle = "",
                                 icon = Icons.Rounded.SwapHoriz,
                                 polygon = MaterialShapes.Clover4Leaf,
                                 activePolygon = MaterialShapes.Cookie6Sided,
                                 onClick = { onImportCxf(false) },
                                 enabled = !ui.isBusy,
                                 index = 2,
-                                count = 3
+                                count = 4
+                            )
+                            ToolRow(
+                                title = if (isZh) "迁移向导" else "Migration guide",
+                                subtitle = "",
+                                icon = Icons.Rounded.Info,
+                                polygon = MaterialShapes.Clover8Leaf,
+                                activePolygon = MaterialShapes.SoftBurst,
+                                onClick = { showWizard = true },
+                                enabled = !ui.isBusy,
+                                index = 3,
+                                count = 4
                             )
                         }
 
-                        // Expressive Migration Guide Invitation
-                        ExpressiveSurface(
-                            onClick = { showWizard = true },
-                            enabled = !ui.isBusy,
-                            restingRadius = 28.dp,
-                            pressedRadius = 16.dp,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                            pressedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { pressed ->
-                            Row(
-                                Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                ExpressiveShapeIcon(
-                                    icon = Icons.Rounded.Info,
-                                    restingShape = MaterialShapes.Clover8Leaf,
-                                    activeShape = MaterialShapes.SoftBurst,
-                                    active = pressed,
-                                    containerColor = MaterialTheme.colorScheme.tertiary,
-                                    contentColor = MaterialTheme.colorScheme.onTertiary,
-                                    size = 42.dp
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = if (isZh) "迁移向导" else "Migration guide",
-                                        style = MaterialTheme.typography.titleMediumEmphasized
-                                    )
-                                    Text(
-                                        text = if (isZh) "三步规划导出方式与推荐目标格式" else "3-step export walkthrough and destination advice",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f)
-                                    )
-                                }
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            )
+                            Text(
+                                text = if (isZh) "完全离线 · 凭证仅暂存内存" else "Offline · RAM-only staging",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            )
                         }
-
-                        Text(
-                            text = stringResource(R.string.local_processing_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
                     }
                 } else {
                     // --- ACTIVE TRANSLATION STUDIO ---
@@ -321,41 +299,9 @@ fun ConverterScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp)
-                            .padding(top = 6.dp, bottom = 24.dp),
+                            .padding(top = 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        FlowRow(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(R.string.conversion_title),
-                                    style = MaterialTheme.typography.headlineMediumEmphasized
-                                )
-                                Text(
-                                    text = stringResource(R.string.conversion_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { showWizard = true },
-                                enabled = !ui.isBusy,
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = if (isZh) "迁移向导" else "Migration guide",
-                                    style = MaterialTheme.typography.labelMediumEmphasized,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
                         if (ui.importQueue.isNotEmpty()) {
                             ImportQueueCard(
                                 queue = ui.importQueue,
@@ -393,8 +339,8 @@ fun ConverterScreen(
                                 fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
                         ) {
                             ToolRow(
-                                title = if (isZh) "验证器迁移与核验" else "Authenticator migration & verification",
-                                subtitle = if (isZh) "逐个展示标准 OTP 二维码并对照实时验证码" else "Display standard OTP QRs & verify live codes one by one",
+                                title = if (isZh) "验证器迁移与核验" else "Authenticator migration and verification",
+                                subtitle = "",
                                 icon = Icons.Rounded.QrCode2,
                                 polygon = MaterialShapes.Sunny,
                                 activePolygon = MaterialShapes.Cookie12Sided,
@@ -411,24 +357,34 @@ fun ConverterScreen(
                             )
                         }
 
-                        // Pre-export Audit & Reports grouped with M3 Expressive seams
                         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                             ToolRow(
                                 title = if (isZh) "逐项转换检查" else "Review each converted field",
-                                subtitle = if (isZh) "导出前按字段预演保留、映射与丢失情况" else "Preview field retention, mapping, and loss per record",
+                                subtitle = "",
                                 icon = Icons.Rounded.Verified,
                                 polygon = MaterialShapes.Cookie12Sided,
                                 activePolygon = MaterialShapes.SoftBurst,
                                 onClick = { showConversionReview = true },
                                 enabled = !ui.isBusy && selected.isNotEmpty(),
                                 index = 0,
-                                count = 2
+                                count = 3
+                            )
+                            ToolRow(
+                                title = if (isZh) "迁移向导" else "Migration guide",
+                                subtitle = "",
+                                icon = Icons.Rounded.Info,
+                                polygon = MaterialShapes.Clover8Leaf,
+                                activePolygon = MaterialShapes.SoftBurst,
+                                onClick = { showWizard = true },
+                                enabled = !ui.isBusy,
+                                index = 1,
+                                count = 3
                             )
                             ReportExportRow(
                                 enabled = !ui.isBusy,
                                 isZh = isZh,
                                 onExportReport = onExportReport,
-                                shape = groupedItemShape(1, 2)
+                                shape = groupedItemShape(2, 3)
                             )
                         }
 
@@ -538,12 +494,12 @@ private fun RosettaHeroStage(
             // Living morphing polygon watermark in top-end corner
             Box(
                 modifier = Modifier
-                    .size(164.dp)
+                    .size(156.dp)
                     .align(Alignment.TopEnd)
-                    .offset(x = 34.dp, y = (-30).dp)
+                    .offset(x = 36.dp, y = (-32).dp)
             ) {
                 ExpressiveHeroBackdropShape(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                     from = MaterialShapes.Cookie12Sided,
                     to = MaterialShapes.SoftBurst
                 )
@@ -552,40 +508,14 @@ private fun RosettaHeroStage(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Calm, unadorned offline assurance line (no generic grey pill!)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (isZh) "完全离线 · 凭证仅暂存内存" else "Offline · RAM-only staging",
-                        style = MaterialTheme.typography.labelMediumEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.home_title),
+                    style = MaterialTheme.typography.headlineLargeEmphasized
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.home_title),
-                        style = MaterialTheme.typography.headlineLargeEmphasized
-                    )
-                    Text(
-                        text = stringResource(R.string.home_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-                    )
-                }
-
-                // Primary M3 Expressive morphing CTA (full pill resting -> rounded square on press)
                 Button(
                     onClick = onPickFile,
                     enabled = !isBusy,
@@ -609,34 +539,24 @@ private fun RosettaHeroStage(
                     )
                 }
 
-                // Integrated format selector pill inside the hero canvas
-                ExpressiveSurface(
+                Surface(
                     onClick = onOpenFormatPicker,
                     enabled = !isBusy,
-                    restingRadius = 20.dp,
-                    pressedRadius = 12.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
-                    pressedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()
-                ) { _ ->
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
                         Text(
                             text = stringResource(R.string.import_format),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -651,8 +571,8 @@ private fun RosettaHeroStage(
                         Icon(
                             imageVector = Icons.Rounded.ArrowDropDown,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -685,46 +605,46 @@ private fun ExpressiveQuickImportGrid(
         QuickVaultSpec(
             format = FormatId.MONICA_ZIP,
             title = "Monica",
-            subtitle = "ZIP · JSON · CSV",
+            subtitle = "",
             restingShape = MaterialShapes.Cookie9Sided,
             activeShape = MaterialShapes.SoftBurst,
-            containerColor = cs.secondaryContainer.copy(alpha = 0.72f),
-            contentColor = cs.onSecondaryContainer,
-            badgeBg = cs.secondary,
-            badgeFg = cs.onSecondary
+            containerColor = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
+            badgeBg = cs.secondaryContainer,
+            badgeFg = cs.onSecondaryContainer
         ),
         QuickVaultSpec(
             format = FormatId.KEEPASS_KDBX,
             title = "KeePass",
-            subtitle = "KDBX4",
+            subtitle = "",
             restingShape = MaterialShapes.Clover4Leaf,
             activeShape = MaterialShapes.Cookie6Sided,
-            containerColor = cs.tertiaryContainer.copy(alpha = 0.72f),
-            contentColor = cs.onTertiaryContainer,
-            badgeBg = cs.tertiary,
-            badgeFg = cs.onTertiary
+            containerColor = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
+            badgeBg = cs.tertiaryContainer,
+            badgeFg = cs.onTertiaryContainer
         ),
         QuickVaultSpec(
             format = FormatId.BITWARDEN_JSON,
             title = "Bitwarden",
-            subtitle = "JSON · Vault",
+            subtitle = "",
             restingShape = MaterialShapes.Gem,
             activeShape = MaterialShapes.Circle,
-            containerColor = cs.surfaceContainerHigh,
+            containerColor = cs.surfaceContainerLow,
             contentColor = cs.onSurface,
-            badgeBg = cs.primary,
-            badgeFg = cs.onPrimary
+            badgeBg = cs.primaryContainer,
+            badgeFg = cs.onPrimaryContainer
         ),
         QuickVaultSpec(
             format = FormatId.CHROME_CSV,
             title = if (isZh) "浏览器密码" else "Browser passwords",
-            subtitle = "Via · Chrome · Safari",
+            subtitle = "",
             restingShape = MaterialShapes.Sunny,
             activeShape = MaterialShapes.Flower,
-            containerColor = cs.surfaceContainer,
+            containerColor = cs.surfaceContainerLow,
             contentColor = cs.onSurface,
-            badgeBg = cs.primaryContainer,
-            badgeFg = cs.onPrimaryContainer
+            badgeBg = cs.secondaryContainer,
+            badgeFg = cs.onSecondaryContainer
         )
     )
 
@@ -743,15 +663,16 @@ private fun ExpressiveQuickImportGrid(
                         restingRadius = 26.dp,
                         pressedRadius = 15.dp,
                         containerColor = spec.containerColor,
-                        pressedContainerColor = spec.containerColor.copy(alpha = 0.85f),
+                        pressedContainerColor = cs.surfaceContainerHigh,
                         contentColor = spec.contentColor,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                     ) { pressed ->
-                        Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             ExpressiveShapeIcon(
                                 icon = spec.format.icon(),
@@ -760,23 +681,15 @@ private fun ExpressiveQuickImportGrid(
                                 active = pressed,
                                 containerColor = spec.badgeBg,
                                 contentColor = spec.badgeFg,
-                                size = 44.dp
+                                size = 40.dp
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = spec.title,
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = spec.subtitle,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = spec.title,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -799,26 +712,9 @@ private fun ReportExportRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ExpressiveShapeIcon(
-                    icon = Icons.Rounded.Description,
-                    restingShape = MaterialShapes.Arch,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    size = 40.dp
-                )
-                Text(
-                    text = if (isZh) "迁移核对报告 (JSON)" else "Migration report (JSON)",
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)

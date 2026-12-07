@@ -76,7 +76,9 @@ class CredentialExportActivity : takagi.ru.rosettapass.SessionActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if ((application as takagi.ru.rosettapass.RosettaPassApp).workflow.state.value.screenshotProtection) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
 

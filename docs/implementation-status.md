@@ -42,9 +42,11 @@
 
 验收发现的界面缺陷已逐项修正：提示条按真实底栏高度上移，不再遮挡底部分享按钮；OTP 退出动画即时撤销敏感内容；浅色海洋蓝等主题下状态文案与快捷卡片副标题改用高对比度主题色 token；已导入工作台英文迁移向导按钮文案与首页统一为 "Migration guide" 并支持换行；条目筛选底栏补充 `imePadding()` 避免键盘遮挡搜索结果。报告检查等待 MediaStore 的已发布文件并读取内容，避免以短暂提示代替成功证据。
 
+随后根据反馈进一步大幅精简了首页、已导入工作台、格式页与设置页的信息密度（去除冗余标语、嵌套卡片、重复计数、长段副标题与多余筛选条），并在“隐私与会话安全”新增默认开启、可即时开关的“防截屏保护”开关（动态控制 `FLAG_SECURE`，无需重启，已补 `StartupTest.screenshotProtectionToggleUpdatesSecureFlagLive` 实测验证）。
+
 本机最终测试签名 APK：6,769,243 字节（6.46 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
-没有网络及存储权限，v2/v3 签名。SHA256：`a4e089df5c5b993c058df8231aaf22f4e0a377584cea1d2cb5e7e8170d7528ed`。
-在专用 MuMu 上冷启动耗时约 425ms，logcat 无 RosettaPass 崩溃或 ANR。
+没有网络及存储权限，v2/v3 签名。SHA256：`ce3d1559ee9c1ff773d6cd6d22291842c42964dae7ac353e35aa9191731661f7`。
+在专用 MuMu 上完成 `StartupTest` / `OtpWorkspaceUiTest` / `ConverterUiTest` / `AppearancePreviewTest`（10/10）与 R8 release 定向工作流回归（4/4），冷启动耗时约 377ms，logcat 无 RosettaPass 崩溃或 ANR。
 
 此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 

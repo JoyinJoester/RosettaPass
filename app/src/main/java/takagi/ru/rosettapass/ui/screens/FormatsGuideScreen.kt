@@ -116,50 +116,13 @@ fun FormatsGuideScreen(modifier: Modifier = Modifier) {
         ) {
             item(key = "header") {
                 Column(
-                    Modifier.padding(bottom = 14.dp),
+                    Modifier.padding(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.formats_title),
-                                style = MaterialTheme.typography.headlineLargeEmphasized
-                            )
-                            Text(
-                                text = stringResource(R.string.formats_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.size(12.dp))
-                        MorphingShapeContainer(
-                            restingShape = MaterialShapes.Cookie9Sided,
-                            activeShape = MaterialShapes.SoftBurst,
-                            active = direction != 0 || activeGroup != null || query.isNotBlank(),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            size = 48.dp,
-                            activeRotationDegrees = 28f
-                        ) {
-                            AnimatedContent(
-                                targetState = formats.size,
-                                transitionSpec = {
-                                    (slideInVertically { -it } + fadeIn()) togetherWith
-                                        (slideOutVertically { it } + fadeOut())
-                                },
-                                label = "formatCountAnim"
-                            ) { count ->
-                                Text(
-                                    text = "$count",
-                                    style = MaterialTheme.typography.titleMediumEmphasized
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.formats_title),
+                        style = MaterialTheme.typography.headlineLargeEmphasized
+                    )
 
                     FormatSearchField(query, { query = it })
 
@@ -188,27 +151,6 @@ fun FormatsGuideScreen(modifier: Modifier = Modifier) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    }
-
-                    // Category filter strip
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            FilterChip(
-                                selected = activeGroup == null,
-                                onClick = { activeGroup = null },
-                                label = { Text(if (isZh) "全部分类" else "All categories") },
-                                shape = CircleShape
-                            )
-                        }
-                        items(FormatGroup.entries) { group ->
-                            FilterChip(
-                                selected = activeGroup == group,
-                                onClick = { activeGroup = if (activeGroup == group) null else group },
-                                leadingIcon = { Icon(group.icon(), null, Modifier.size(16.dp)) },
-                                label = { Text(group.title(isZh)) },
-                                shape = CircleShape
-                            )
                         }
                     }
                 }
@@ -335,14 +277,9 @@ private fun FormatGuideRow(
                             )
                         }
                     }
-                    val meta = buildList {
-                        add(".${format.defaultExtension}")
-                        if (format.canImport) add(stringResource(R.string.supports_import))
-                        if (format.canExport) add(stringResource(R.string.supports_export))
-                    }.joinToString("  ·  ")
                     Text(
-                        text = meta,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = ".${format.defaultExtension}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

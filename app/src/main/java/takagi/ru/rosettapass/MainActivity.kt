@@ -83,7 +83,11 @@ class MainActivity : SessionActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if ((application as RosettaPassApp).workflow.state.value.screenshotProtection) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         viewModel.initialize(this)
@@ -143,8 +147,17 @@ private fun RosettaPassMainShell(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(selectedTab != 0) { selectedTab = 0 }
-    val appearanceSettings = (context.applicationContext as RosettaPassApp).appearance
+    val app = context.applicationContext as RosettaPassApp
+    val appearanceSettings = app.appearance
     val appearance by appearanceSettings.state.collectAsState()
+    val workflowConfig by app.workflow.state.collectAsState()
+    LaunchedEffect(workflowConfig.screenshotProtection) {
+        if (workflowConfig.screenshotProtection) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     var showInspector by remember { mutableStateOf(false) }
     var pendingAppendMode by rememberSaveable { mutableStateOf(false) }
     var launchedExportId by rememberSaveable { mutableStateOf<String?>(null) }
