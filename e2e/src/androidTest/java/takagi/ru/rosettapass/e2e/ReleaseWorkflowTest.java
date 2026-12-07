@@ -17,6 +17,7 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class ReleaseWorkflowTest {
+    @Rule public org.junit.rules.TestName testName = new org.junit.rules.TestName();
     private UiDevice device;
     private Context context;
     private File documents;
@@ -48,7 +49,12 @@ public class ReleaseWorkflowTest {
         }
         device.executeShellCommand("am force-stop " + APP);
         device.executeShellCommand("am start -W -f 0x10008000 -n " + APP + "/.MainActivity");
+        device.wait(Until.hasObject(By.text(Pattern.compile("打开备份文件|Open a backup"))), 20000);
         find("打开备份文件|Open a backup");
+        // A cold start preserves unexpired shares. Clear prior synthetic runs through the real UI
+        // so repeated acceptance runs do not fill the production limit of sixteen share files.
+        sendFixture("edge.csv"); selected(2);
+        click("清空内存|Wipe RAM"); find("打开备份文件|Open a backup");
     }
     private void write(String name,String text) throws Exception { Files.write(new File(documents,name).toPath(),text.getBytes(StandardCharsets.UTF_8)); }
     private void entry(ZipOutputStream z,String name,String text) throws Exception { z.putNextEntry(new ZipEntry(name)); z.write(text.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
@@ -64,7 +70,8 @@ public class ReleaseWorkflowTest {
                 obj = device.wait(Until.findObject(selector), 3000);
             }
         }
-        if(obj==null && (APP.equals(device.getCurrentPackageName()) || device.getCurrentPackageName().endsWith("documentsui"))) {
+        String currentPackage = device.getCurrentPackageName();
+        if(obj==null && currentPackage != null && (APP.equals(currentPackage) || currentPackage.endsWith("documentsui"))) {
             UiObject2 scroll = device.findObject(By.scrollable(true));
             if (scroll != null) {
                 scroll.scroll(Direction.UP, 10f);
@@ -76,7 +83,11 @@ public class ReleaseWorkflowTest {
             }
         }
         if(obj==null) obj=device.wait(Until.findObject(selector),5000);
-        if(obj==null) { device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure.xml")); fail("UI missing: " + text); }
+        if(obj==null) {
+            device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure.xml"));
+            device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure-" + testName.getMethodName() + ".xml"));
+            fail("UI missing: " + text);
+        }
         return obj;
     }
     private void click(String text) throws Exception {
@@ -85,8 +96,11 @@ public class ReleaseWorkflowTest {
                 device.waitForIdle();
                 UiObject2 description=device.findObject(By.desc(Pattern.compile(text)));
                 UiObject2 target = description != null ? description : find(text);
-                // DocumentsUI and the sharesheet often expose labels below their actual hit area.
-                while (!target.isClickable() && target.getParent() != null) target = target.getParent();
+                // Selected Compose radio rows may omit ACTION_CLICK while remaining touchable.
+                // Climbing such a row can hit the centre of the entire list instead of its label.
+                if (!APP.equals(target.getApplicationPackage())) {
+                    while (!target.isClickable() && target.getParent() != null) target = target.getParent();
+                }
                 target.click();
                 device.waitForIdle(); return;
             }
@@ -119,6 +133,12 @@ public class ReleaseWorkflowTest {
         root(); click(name);
     }
     private void selected(int count) throws Exception { find("已选 " + count + " / 共 " + count + " 项|"+count+" of "+count+" selected"); }
+    private File shareOutput() throws Exception {
+        UiObject2 action = device.wait(Until.findObject(By.desc(Pattern.compile("分享|Share"))), 10000);
+        assertNotNull("Share action ready", action);
+        action.click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        return new File(context.getFilesDir(), "received.bin");
+    }
     private void target(String search,String label) throws Exception {
         UiObject2 change=find("点击切换导出格式|Tap to change the export format");
         if(change==null) { device.dumpWindowHierarchy(new File(context.getFilesDir(),"failure.xml")); fail("target chooser absent"); }
@@ -158,7 +178,9 @@ public class ReleaseWorkflowTest {
         intent.setClipData(android.content.ClipData.newRawUri(name,uri));
         context.startActivity(intent);
     }
-    @After public void restoreRotation() throws Exception { device.setOrientationNatural(); device.unfreezeRotation(); }
+    @After public void restoreRotation() throws Exception {
+        if (device != null) { device.setOrientationNatural(); device.unfreezeRotation(); }
+    }
 
     @Test public void cancelSlowReadAndProviderFailuresKeepExistingCredentials() throws Exception {
         sendFixture("edge.csv"); selected(2);
@@ -186,11 +208,11 @@ public class ReleaseWorkflowTest {
     @Test public void repeatedSharesRemainReadableUntilExplicitWipe() throws Exception {
         sendFixture("edge.csv"); selected(2);
         target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
-        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        shareOutput();
         android.net.Uri first = android.net.Uri.parse(text(new File(context.getFilesDir(), "received-uri.txt")));
         // Keep the receiver alive: finishing its Activity legitimately revokes Android's temporary grant.
         device.executeShellCommand("am start -W -f 0x00020000 -n " + APP + "/.MainActivity"); selected(2);
-        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        shareOutput();
         android.net.Uri second = android.net.Uri.parse(text(new File(context.getFilesDir(), "received-uri.txt")));
         assertNotEquals(first, second);
         try (InputStream input = context.getContentResolver().openInputStream(first)) {
@@ -207,6 +229,14 @@ public class ReleaseWorkflowTest {
     }
 
     @Test public void tenThousandCredentialsImportReviewAndExport() throws Exception {
+        verifyTenThousandCredentials(false);
+    }
+
+    @Test public void tenThousandCredentialsImportAndShare() throws Exception {
+        verifyTenThousandCredentials(true);
+    }
+
+    private void verifyTenThousandCredentials(boolean share) throws Exception {
         StringBuilder csv = new StringBuilder("name,url,username,password,note\n");
         for (int i = 0; i < 10000; i++) csv.append("Synthetic ").append(i).append(",https://example.invalid,user").append(i).append(", password-").append(i).append(" ,note\n");
         write("large.csv", csv.toString());
@@ -215,7 +245,7 @@ public class ReleaseWorkflowTest {
         assertTrue("10k import", device.wait(Until.hasObject(By.text(Pattern.compile("已选 10000 / 共 10000 项|10000 of 10000 selected"))), 60000));
         long imported = android.os.SystemClock.elapsedRealtime();
         target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
-        File output = save("large-output.json", false);
+        File output = share ? shareOutput() : save("large-output.json", false);
         long exported = android.os.SystemClock.elapsedRealtime();
         JSONArray items = new JSONObject(text(output)).getJSONArray("items");
         assertEquals(10000, items.length());
@@ -225,6 +255,14 @@ public class ReleaseWorkflowTest {
     }
 
     @Test public void expandedNativeBackupsImportAndConvertThroughReleaseUi() throws Exception {
+        verifyNativeBackups(false);
+    }
+
+    @Test public void expandedNativeBackupsImportAndShare() throws Exception {
+        verifyNativeBackups(true);
+    }
+
+    private void verifyNativeBackups(boolean share) throws Exception {
         String[] fixtures = {"proton.json", "proton.zip", "lastpass.csv", "nordpass.csv", "dashlane.zip",
             "twofas.2fas", "twofas-encrypted.2fas", "ente.txt", "ente-encrypted.json"};
         for (String name : fixtures) {
@@ -241,7 +279,7 @@ public class ReleaseWorkflowTest {
             }
             selected(1);
             target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
-            File output = save("converted-" + name + ".json", false);
+            File output = share ? shareOutput() : save("converted-" + name + ".json", false);
             JSONArray items = new JSONObject(text(output)).getJSONArray("items");
             assertEquals(name, 1, items.length());
             JSONObject login = items.getJSONObject(0).getJSONObject("login");
@@ -267,6 +305,82 @@ public class ReleaseWorkflowTest {
         fail("Clickable setting missing: " + title);
     }
 
+    @Test public void nativeDownloadsPickerImportsAndSavesExactCredentials() throws Exception {
+        org.junit.Assume.assumeTrue("MediaStore Downloads requires Android 10", android.os.Build.VERSION.SDK_INT >= 29);
+        String folder = "RosettaPass-Audit-" + java.util.UUID.randomUUID();
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "synthetic-input.csv");
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/csv");
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/" + folder);
+        android.net.Uri source = context.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        assertNotNull(source);
+        try {
+            try (OutputStream out = context.getContentResolver().openOutputStream(source)) {
+                out.write(Files.readAllBytes(new File(documents, "edge.csv").toPath()));
+            }
+            click("打开备份文件|Open a backup"); nativeDownloadsFolder(folder);
+            click("synthetic-input.csv"); selected(2);
+            target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+            click("转换并保存|Convert & Save");
+            device.wait(Until.hasObject(By.pkg(Pattern.compile(".*documentsui"))), 10000);
+            // CreateDocument normally remembers the selected input folder; explicitly choose it otherwise.
+            if (!device.hasObject(By.text("synthetic-input.csv"))) nativeDownloadsFolder(folder);
+            UiObject2 title = device.findObject(By.clazz("android.widget.EditText"));
+            assertNotNull(title); title.setText("synthetic-output.json");
+            device.waitForIdle();
+            UiObject2 saveButton = device.findObject(By.res(Pattern.compile(".*:id/button1")));
+            assertNotNull(saveButton); saveButton.click();
+            // IME inset animations can move DocumentsUI's save button after editing the filename.
+            if (!device.wait(Until.hasObject(By.pkg(APP)), 5000)) {
+                device.waitForIdle();
+                UiObject2 retry = device.findObject(By.res("android:id/button1").text(Pattern.compile("保存|儲存|SAVE|Save")));
+                if (retry != null && device.hasObject(By.text("synthetic-output.json"))) retry.click();
+            }
+            find("转换导出完成|Conversion complete");
+            // Read only this test's unique output using the shell's normal shared-storage access.
+            String output = device.executeShellCommand("cat /sdcard/Download/" + folder + "/synthetic-output.json");
+            JSONArray rows = new JSONObject(output).getJSONArray("items");
+            assertEquals(2, rows.length());
+            assertEquals(PASSWORD, rows.getJSONObject(0).getJSONObject("login").getString("password"));
+        } finally {
+            context.getContentResolver().delete(source, null, null);
+            // Fixed basename inside the freshly generated test directory; no wildcard or recursive removal.
+            device.executeShellCommand("rm -f /sdcard/Download/" + folder + "/synthetic-output.json");
+            device.executeShellCommand("rmdir /sdcard/Download/" + folder);
+        }
+    }
+
+    private void nativeDownloadsFolder(String folder) throws Exception {
+        device.wait(Until.hasObject(By.pkg(Pattern.compile(".*documentsui"))), 10000);
+        // The drawer button is exposed by description across DocumentsUI versions.
+        UiObject2 nav = device.wait(Until.findObject(By.desc(Pattern.compile("显示根目录|顯示根目錄|Show roots|打开导航抽屉|開啟導覽抽屜|Open navigation drawer"))), 5000);
+        if (nav != null) nav.click();
+        UiObject2 roots = device.wait(Until.findObject(By.res(Pattern.compile(".*:id/roots_list"))), 5000);
+        assertNotNull("Native SAF roots", roots);
+        UiObject2 downloads = roots.findObject(By.text(Pattern.compile("下载|下载内容|下載|下載內容|下載項目|Downloads")));
+        assertNotNull("Native Downloads root", downloads);
+        while (!downloads.isClickable() && downloads.getParent() != null) downloads = downloads.getParent();
+        downloads.click(); click(folder);
+    }
+
+    @Test public void slowReadCancellationAndDuplicateReviewThroughShare() throws Exception {
+        sendFixture("edge.csv"); selected(2);
+        write("slow.csv", "synthetic slow source"); sendFixture("slow.csv");
+        find("正在读取文件|Reading file"); click("取消操作|Cancel operation");
+        assertTrue(device.wait(Until.gone(By.text(Pattern.compile("正在取消|Cancelling"))), 15000));
+        selected(2);
+        // Include duplicate rows inside one source so conflict review is exercised through ACTION_SEND.
+        write("duplicates.csv", "name,url,username,password\nFirst,https://same.invalid,user,old\nSecond,https://same.invalid,user,new\n");
+        sendFixture("duplicates.csv"); find("重复与冲突|Duplicates and conflicts");
+        device.setOrientationLeft(); device.setOrientationNatural();
+        click("全部保留两条|Keep all copies"); click("确认导入.*|Confirm import.*"); selected(2);
+        target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        JSONArray rows = new JSONObject(text(shareOutput())).getJSONArray("items");
+        assertEquals(2, rows.length());
+        assertEquals("old", rows.getJSONObject(0).getJSONObject("login").getString("password"));
+        assertEquals("new", rows.getJSONObject(1).getJSONObject("login").getString("password"));
+    }
+
     @Test public void appearanceSurvivesProcessRestart() throws Exception {
         device.findObject(By.desc(Pattern.compile("外观设置|Appearance"))).click();
         click("恢复默认外观|Reset appearance"); click("恢复|Reset");
@@ -275,16 +389,18 @@ public class ReleaseWorkflowTest {
         find("经典|Classic"); clickSetting("海洋蓝|Ocean [Bb]lue");
         assertNotNull("Ocean applied", device.wait(Until.findObject(By.checkable(true).checked(true)
             .hasDescendant(By.text(Pattern.compile("海洋蓝|Ocean [Bb]lue")))), 5000));
-        click("海洋蓝|Ocean [Bb]lue");
+        click("微调配色|Adjust palette");
         click("鲜艳|鲜明|Vivid"); click("保存|Save");
         device.pressBack(); device.waitForIdle();
         clickSetting("界面缩放|Interface scale");
         UiObject2 slider=device.wait(Until.findObject(By.clazz("android.widget.SeekBar")),5000);
         assertNotNull("Monica DPI slider",slider);
+        String originalScale=find("1[012][0-9]%").getText();
         android.graphics.Rect bounds=slider.getVisibleBounds();
         device.click(bounds.left + bounds.width()*3/4, bounds.centerY());
         device.waitForIdle();
         String savedScale=find("1[012][0-9]%").getText();
+        assertNotEquals("DPI slider actually changed the scale", originalScale, savedScale);
         device.pressBack(); device.waitForIdle();
         device.executeShellCommand("am force-stop " + APP);
         device.executeShellCommand("am start -W -f 0x10008000 -n " + APP + "/.MainActivity");
@@ -300,7 +416,7 @@ public class ReleaseWorkflowTest {
         find("经典|Classic");
         assertNotNull("Ocean palette survived process death", device.wait(Until.findObject(
             By.checkable(true).checked(true).hasDescendant(By.text(Pattern.compile("海洋蓝|Ocean [Bb]lue")))), 5000));
-        click("海洋蓝|Ocean [Bb]lue");
+        click("微调配色|Adjust palette");
         UiObject2 vivid=find("鲜艳|鲜明|Vivid");
         while(!vivid.isChecked() && !vivid.isSelected() && vivid.getParent()!=null) vivid=vivid.getParent();
         assertTrue("Palette adjustment survived process death",vivid.isChecked() || vivid.isSelected());

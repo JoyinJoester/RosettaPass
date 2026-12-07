@@ -47,6 +47,7 @@ Windows PowerShell 使用 `./gradlew.bat`。产物位于：
 
 功能与验证记录：
 
+- [产品审查、剩余 15 个工作包与 MuMu 验收](docs/product-audit-2026-12-07.md)
 - [全部格式的支持方向、互通证据与限制](docs/format-coverage.md)
 - [取消、分享有效期与大库验证](docs/operation-lifecycle.md)
 - [浏览器密码格式](docs/browser-passwords.md)

@@ -17,7 +17,9 @@ adb -s <serial> shell am instrument -w -r -e class 'takagi.ru.rosettapass.e2e.Re
 python e2e/verify_exports.py --serial <serial> --output build/practical-exports
 ```
 
-每个测试开始时会重置**测试应用自己的**合成数据，并冷启动 RosettaPass。
+每个测试开始时会重置**测试应用自己的**合成数据，并冷启动 RosettaPass，
+导入两条合成记录后点击应用的“清空内存”，清理上轮测试保留的分享缓存。
+这能避免多次执行累积到 16 个分享文件的容量上限；不会禁用容量限制或改写应用私有目录。
 默认测试不会读取或修改已安装 Monica 的数据库；下述可选 Monica 恢复测试会向指定的测试环境导入合成数据。
 请在专用测试设备上运行；冷启动会清掉
 RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后运行，因为独立 Python
@@ -34,11 +36,17 @@ RosettaPass 中尚未导出的内存暂存数据。最终流程测试应最后�
 - `cancelSlowReadAndProviderFailuresKeepExistingCredentials`：慢速提供方读取时旋转/取消、读取中断、保存失败后重新导出；原有两条凭证及特殊字符密码不变。
 - `repeatedSharesRemainReadableUntilExplicitWipe`：连续同名分享产生不同 URI，接收 Activity 保持存活时仍能读取首个文件；清空后两个 URI 都不能再次打开。结束接收 Activity 会由 Android 正常回收临时授权，不作为缓存缺陷。
 - `tenThousandCredentialsImportReviewAndExport`：10,000 条合成凭证经实际分享入口导入和 SAF 保存，独立 JSON 核对条数与首/中/末密码；结果写入测试应用 `files/documents/performance.json`，下一个测试会清除此文件。
+- `tenThousandCredentialsImportAndShare`：同一万条样本经系统分享面板交给独立接收应用并核对输出；不代替 SAF 保存测试。
+- `slowReadCancellationAndDuplicateReviewThroughShare`：慢速文件读取取消后原有两条凭证保留；同文件内密码冲突经旋转、保留两条、分享后核对两个密码。
+- `nativeDownloadsPickerImportsAndSavesExactCredentials`：Android 10+ 使用系统原生 Downloads 根目录导入和保存，核对实际文件条数与特殊字符密码。只创建/清理随机目录中的合成文件，不通过测试提供方绕过系统保存流程。
+- `appearanceSurvivesProcessRestart`：夜间模式、Ocean 配色、Vivid 调色和 DPI 在进程重启后保留，结束恢复默认外观。
+- `qrCameraPreviewSurvivesBackgroundAndRotation`：相机预览、旋转和后台恢复；不代表实物二维码光学扫描验收。
 - `googleQrImageImportAndAegisExport`：Google 验证器二维码分享导入、相同密钥的冲突确认、Aegis 导出与参数核对。
 - `browserCsvShareConvertAndPreserveFields`：Via、Firefox、Safari 密码 CSV 分享导入和独立接收端校验。
 - `expandedNativeBackupsImportAndConvertThroughReleaseUi`：9 个独立生成的原生文件经分享导入，
   覆盖 Proton JSON/ZIP、LastPass、NordPass、Dashlane ZIP、2FAS 明文/加密、Ente 明文/加密；
   错误密码重试、实际 SAF 保存，并独立核对密码或 OTP 参数。样本来自 `app/src/test/resources/native`，仅打入测试 APK。
+- `expandedNativeBackupsImportAndShare`：同九份样本改用系统分享及独立接收应用核对，可在 SAF 授权异常的环境单独验收分享路径。
 
 原版验证器恢复与验证码核对使用 `NativeAuthenticatorTest`，先用 `InteropCorpusTest` 生成文件，
 只在专用空白模拟器安装并初始化官方应用，再按原版入口恢复一次：
@@ -72,10 +80,27 @@ KeePassDX 需要安装 `com.kunzisoft.keepass.libre`；测试通过它自己的�
 Python 校验依赖 `pykeepass` 和 `pycryptodome`，分别使用 Python CSV/JSON、PyKeePass、
 独立 PBKDF2/AES-GCM 和 ZIP 解析验证产物，不调用 RosettaPass 导入器。
 
-本机 MuMu API 35 的 DocumentsUI 以系统身份返回第三方文档时被 Android 拒绝 URI 授权，
-日志为 `the system cannot issue a Uri permission grant`。因此完整 SAF 流程使用标准
-Android API 32 模拟器；MuMu 用来验证 debug/release 启动、显式分享导入和分享读取。
-没有预授予 SAF 权限来把这个失败变成成功。
+本机 MuMu API 35 的 DocumentsUI 返回文档时会被 Android 拒绝 URI 授权，
+日志为 `the system cannot issue a Uri permission grant`。2026-12-07 专用实例中，
+原生 Downloads 的文件导入通过，但 CreateDocument 保存仍未通过，详见
+[当日 MuMu 验收](../docs/product-audit-2026-12-07.md)。保留这个失败测试，不将它跳过后宣称全绿。
+此前完整 SAF 流程在标准 Android API 32 模拟器通过；两种环境的证据分开记录。
+不预授予 SAF 权限，也不申请所有文件访问权限来把这个失败变成成功。
+
+MuMu 每次使用专用空白实例，不能与其他工程同时运行 instrumentation。
+本机实例名称为 `RosettaPassAcceptance`（索引 2，当日 ADB 为 `127.0.0.1:16448`）；
+端口可能变化，运行前查询 MuMu 实例信息。首次启动时先关闭商店引导/悬浮窗口，
+本轮曾出现商店全屏悬浮层使 UiAutomator 只看到状态栏的问题。
+测试继续保留主应用的安全窗口与悬浮窗保护；不能通过禁用保护来修复测试定位。
+
+例如执行九份原生样本的 MuMu 分享验收：
+
+```powershell
+adb -s <dedicated-mumu-serial> shell am instrument -w -r -e class 'takagi.ru.rosettapass.e2e.ReleaseWorkflowTest#expandedNativeBackupsImportAndShare' takagi.ru.rosettapass.e2e.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+ADB 命令退出码为 0 不等于测试通过，必须检查 instrumentation 输出中的测试数量、失败堆栈和 `OK (...)`。
 
 测试不关闭 `FLAG_SECURE`，不截图或打印凭证；出现定位失败时只在测试应用目录输出
-合成数据界面层级 `files/failure.xml`。详见 `docs/practical-testing.md`。
+合成数据界面层级 `files/failure.xml` 及 `files/failure-<testMethod>.xml`，
+后者避免下一测试覆盖同一失败证据。详见 `docs/practical-testing.md`。
