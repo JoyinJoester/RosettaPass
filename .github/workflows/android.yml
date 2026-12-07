@@ -20,7 +20,7 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
       - name: Install SDK
-        run: sdkmanager 'platforms;android-37.1' 'platforms;android-37' 'build-tools;36.0.0'
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Verify and build
         run: bash gradlew --no-daemon :app:testDebugUnitTest :kotpass:test :app:lintRelease :app:assembleRelease -Pe2e :e2e:assembleDebug :e2e:assembleDebugAndroidTest
       - name: Check artifact
@@ -66,7 +66,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager 'platforms;android-37.1' 'platforms;android-37' 'build-tools;36.0.0'
+      - run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules

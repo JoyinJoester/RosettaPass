@@ -2,7 +2,9 @@ plugins { alias(libs.plugins.android.application) }
 android {
     sourceSets.androidTest.assets.srcDir '../app/src/test/resources/native'
     namespace 'takagi.ru.rosettapass.e2e'
-    compileSdk 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId 'takagi.ru.rosettapass.e2e'
         minSdk 26
