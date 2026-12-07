@@ -55,9 +55,11 @@
 - 「应急恢复卡与加密分享」（`EmergencyAndShareToolPage` + `EmergencyKitPdfGenerator` + `EncryptedShareSnippet`）：离线生成可打印 A4 PDF 恢复卡（手写主密码区、关键账号清单、2FA 恢复二维码网格）与口令加密密文（PBKDF2-HMAC-SHA256 210k + AES-256-GCM + GZIP，`rp-share-v1:...`），支持离线解密直接导入工作台。
 - 工具主页按 `数据清洗与整理`（3 项）与 `备份与灾备`（4 项）重新分组，并同步修复 `AppearanceSettingsTest`、`OtpQrImportTest` 与 `ReleaseWorkflowTest` 筛选动画竞态。
 
-本机最终测试签名 APK：6,834,779 字节（6.52 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
-没有网络及存储权限，v2/v3 签名（Android 调试密钥本地测试签名）。SHA256：`e4b8f37a46cc093764727a0d18f7fd963de83bb0c95c6aececd4318793159d18`。
-验证记录：JVM 单测 104/104（含 `CompanionToolsCryptoTest` 与扩展后的 `VaultToolsEngineTest`）通过、`lintRelease` 零错误通过；专用 MuMu（`127.0.0.1:16448`）全量 debug instrumentation 31/31 通过，R8 release 核心非 SAF E2E 4/4 通过，冷启动 451ms，新工具主页及分片/应急子页实机视觉检查无异常，logcat 无 RosettaPass 崩溃或 ANR。
+- 「备份差异对比」重构（`BackupDiffSplitScreen.kt`）：直接复用 Monica `DatabaseManagerScreen` 的左右双栏分屏架构（支持分屏/单栏一键切换、触摸激活焦点栏高亮、`settingsSectionItemShape` 分段列表、左右栏独立搜索与排序、长按多选、点选条目弹出字段级并排对比 Sheet、支持一键载入当前工作台备份，以及 Monica 风格底部操作栏一键导入增量或所选条目）。
+
+本机最终测试签名 APK：6,851,163 字节（6.53 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
+没有网络及存储权限，v2/v3 签名（Android 调试密钥本地测试签名，同时输出至 `app/build/outputs/apk/release/app-release-local-test.apk` 与 `build/deliverables/RosettaPass-1.3.0-m3e-local-test.apk`）。SHA256：`5249533a079f38797235c3a89ce17f7f08d30107769410e4c9316c3ebf2821ff`。
+验证记录：JVM 单测 104/104 通过、`lintRelease` 零错误通过、`assembleRelease`（R8）通过；专用 MuMu（`127.0.0.1:16448`）冷启动 508ms，双栏分屏对比页实机截屏检查无异常，logcat 无 RosettaPass 崩溃或 ANR。
 
 此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 
