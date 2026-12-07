@@ -14,7 +14,11 @@ internal object MonicaArchive {
         bytes[1] == 0x4b.toByte() && ((bytes[2] == 3.toByte() && bytes[3] == 4.toByte()) ||
             (bytes[2] == 5.toByte() && bytes[3] == 6.toByte()))
 
-    fun read(bytes: ByteArray, consume: (String, ByteArray) -> Unit) {
+    fun read(bytes: ByteArray,
+        retain: (String) -> Boolean = { it.substringAfterLast('.').lowercase() in setOf("json", "csv", "mafile") },
+        maxEntryBytes: Int = MAX_ENTRY_BYTES,
+        consume: (String, ByteArray) -> Unit) {
+        require(maxEntryBytes in 1..MAX_BYTES)
         require(bytes.size <= MAX_BYTES && isZip(bytes)) { "Invalid or oversized Monica ZIP backup" }
         require(hasEndRecord(bytes)) { "Truncated ZIP backup" }
         val names = hashSetOf<String>()
@@ -32,7 +36,7 @@ internal object MonicaArchive {
                     var size = 0
                     // Only JSON/CSV/maFile can contain convertible records. Binary assets
                     // still count toward the inflated-byte limit, but are never retained.
-                    val keep = !entry.isDirectory && name.substringAfterLast('.').lowercase() in setOf("json", "csv", "mafile")
+                    val keep = !entry.isDirectory && retain(name)
                     val output = if (keep) ByteArrayOutputStream() else null
                     while (true) {
                         takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
@@ -40,7 +44,7 @@ internal object MonicaArchive {
                         if (count < 0) break
                         size += count
                         total += count
-                        require(total <= MAX_BYTES && (!keep || size <= MAX_ENTRY_BYTES)) { "Monica backup exceeds decompression limits" }
+                        require(total <= MAX_BYTES && (!keep || size <= maxEntryBytes)) { "Backup exceeds decompression limits" }
                         output?.write(buffer, 0, count)
                     }
                     if (!entry.isDirectory) {

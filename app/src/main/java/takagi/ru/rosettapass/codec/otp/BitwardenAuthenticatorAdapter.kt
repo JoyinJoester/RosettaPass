@@ -13,6 +13,7 @@ object BitwardenAuthenticatorAdapter {
         val bundle = BitwardenFormatAdapter.importJson(bytes, null, label)
         val selected = bundle.items.filter(::canExport)
         return bundle.copy(sourceFormat = FormatId.BITWARDEN_AUTH_JSON,
+            accounting = bundle.accounting.copy(imported = selected.size, skipped = bundle.accounting.skipped + bundle.items.size - selected.size),
             items = selected.map { it.copy(type = ItemType.TOTP, password = "", urls = emptyList(), passkey = null, card = null) },
             warnings = bundle.warnings + if (selected.size < bundle.items.size)
                 listOf("Bitwarden Authenticator: non-TOTP/Steam records skipped") else emptyList())

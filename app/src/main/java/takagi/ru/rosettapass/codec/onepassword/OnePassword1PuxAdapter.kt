@@ -1,8 +1,12 @@
 package takagi.ru.rosettapass.codec.onepassword
 
 import kotlinx.serialization.json.*
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import takagi.ru.rosettapass.codec.monica.MonicaArchive
 import takagi.ru.rosettapass.codec.keepass.KeePassTotpCodec
 import takagi.ru.rosettapass.model.*
+import takagi.ru.rosettapass.codec.ConversionWork
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -11,7 +15,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Full 1Password Unencrypted Export (.1pux, version 3) bidirectional codec.
+ * 1Password Unencrypted Export (.1pux, version 3) codec.
  * Specification: ZIP archive containing `export.attributes` and `export.data`.
  */
 object OnePassword1PuxAdapter {
@@ -38,14 +42,47 @@ object OnePassword1PuxAdapter {
     }
 
     fun import1Pux(bytes: ByteArray, sourceLabel: String): VaultBundle {
-        val exportDataText = extractExportData(bytes)
-            ?: throw IllegalArgumentException("Invalid .1pux archive: missing export.data")
-        val root = json.parseToJsonElement(exportDataText.removePrefix("\uFEFF")).jsonObject
+        var exportDataText: String? = null
+        val files = linkedMapOf<String, Pair<String, ByteString>>()
+        var fileBytes = 0L
+        MonicaArchive.read(bytes, retain = { it == "export.data" || it.startsWith("files/") }, maxEntryBytes = 32 * 1024 * 1024) { name, data ->
+            when {
+                name == "export.data" -> { require(exportDataText == null); exportDataText = data.toString(Charsets.UTF_8) }
+                name.startsWith("files/") -> {
+                    require(data.size <= 16 * 1024 * 1024) { "Attachment exceeds 16 MiB" }
+                    fileBytes += data.size; require(fileBytes <= 32 * 1024 * 1024) { "Attachments exceed 32 MiB" }
+                    val base = name.removePrefix("files/")
+                    val id = base.substringBefore("___")
+                    require(id !in files) { "Duplicate 1PUX file identifier" }
+                    files[id] = base.substringAfter("___", base) to data.toByteString()
+                }
+            }
+        }
+        val dataText = exportDataText ?: throw IllegalArgumentException("Missing export.data")
+        val root = json.parseToJsonElement(dataText.removePrefix("\uFEFF")).jsonObject
         val accounts = (root["accounts"] as? JsonArray).orEmpty()
+        val documents = buildMap<String, JsonObject> {
+            for (account in accounts) for (vault in ((account as? JsonObject)?.get("vaults") as? JsonArray).orEmpty()) {
+                for (row in ((vault as? JsonObject)?.get("items") as? JsonArray).orEmpty()) {
+                    val record = row as? JsonObject ?: continue
+                    if (record.str("state") in setOf("archived", "deleted")) continue
+                    val attributes = (record["details"] as? JsonObject)?.get("documentAttributes") as? JsonObject ?: continue
+                    val uuid = record.str("uuid") ?: continue
+                    require(!containsKey(uuid)) { "Duplicate 1PUX document identifier" }
+                    require(attributes.str("documentId") != null) { "Missing 1PUX document identifier" }
+                    put(uuid, JsonObject(attributes.filterKeys { it in setOf("documentId", "fileName", "decryptedSize") }))
+                }
+            }
+        }
 
         val items = mutableListOf<VaultItem>()
         val warnings = mutableListOf<String>()
         var archivedSkipped = 0
+        var total = 0
+        var downgraded = 0
+        val attachments = files.size
+        val usedFiles = mutableSetOf<String>()
+        var historyCount = 0
 
         for (accountEl in accounts) {
             val account = accountEl as? JsonObject ?: continue
@@ -55,13 +92,41 @@ object OnePassword1PuxAdapter {
                 val vaultName = (vault["attrs"] as? JsonObject)?.str("name").orEmpty()
                 val vaultItems = (vault["items"] as? JsonArray).orEmpty()
                 for (itemEl in vaultItems) {
+                    total++
                     val obj = itemEl as? JsonObject ?: continue
                     val state = obj.str("state").orEmpty()
                     if (state.equals("archived", ignoreCase = true) || state.equals("deleted", ignoreCase = true)) {
                         archivedSkipped++
                         continue
                     }
-                    parseItem(obj, vaultName)?.let(items::add)
+                    if(obj.str("categoryUuid") !in setOf("001", "002", "003", "005", "006", "004", "100", "109", "114")) downgraded++
+                    parseItem(obj, vaultName, documents.keys)?.let { parsed ->
+                        val attached = mutableListOf<VaultAttachment>()
+                        val attachedIds = mutableSetOf<String>()
+                        fun references(element: JsonElement) {
+                            if(element is JsonObject) {
+                                element.str("reference")?.let { documents[it] }?.let { references(it) }
+                                val id = element.str("documentId")
+                                if(id != null) {
+                                    val file = files[id] ?: error("Missing referenced 1PUX attachment")
+                                    element.longVal("decryptedSize")?.let { require(it == file.second.size.toLong()) { "1PUX attachment size mismatch" } }
+                                    if(attachedIds.add(id))
+                                        attached += VaultAttachment(element.str("fileName") ?: file.first, file.second)
+                                    usedFiles += id
+                                } else element.values.forEach(::references)
+                            } else if(element is JsonArray) element.forEach(::references)
+                        }
+                        val details = obj["details"] as? JsonObject
+                        details?.let(::references)
+                        val history = (details?.get("passwordHistory") as? JsonArray).orEmpty().map { value ->
+                            val h = value.jsonObject
+                            parsed.copy(password = h.str("value").orEmpty(), modifiedAt = (h.longVal("time") ?: 0) * 1000,
+                                history = emptyList(), attachments = emptyList())
+                        }
+                        historyCount += history.size
+                        val tags = ((obj["overview"] as? JsonObject)?.get("tags") as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+                        items += parsed.copy(attachments = attached, history = history, tags = tags)
+                    }
                 }
             }
         }
@@ -69,30 +134,43 @@ object OnePassword1PuxAdapter {
         if (archivedSkipped > 0) {
             warnings += "Skipped $archivedSkipped archived/deleted 1Password item(s)."
         }
+        if(files.size > usedFiles.size) warnings += "1Password: ${files.size - usedFiles.size} unreferenced files/icons not attached to active records."
+        if(downgraded > 0) warnings += "1Password mapped $downgraded unsupported categories to notes; review their fields."
 
         return VaultBundle(
             sourceLabel = sourceLabel,
             sourceFormat = FormatId.ONEPASSWORD_1PUX,
             items = items,
-            warnings = warnings
+            warnings = warnings,
+            accounting = SourceAccounting(total, items.size, total - items.size, downgraded, attachments, historyCount)
         )
     }
 
     fun export1Pux(items: List<VaultItem>): Pair<ByteArray, List<String>> {
         val warnings = mutableListOf<String>()
+        var attachmentBytes = 0L
+        val attachments = items.map { item -> item.attachments.map { attachment ->
+            ConversionWork.checkpoint()
+            require(attachment.content.size <= 16 * 1024 * 1024) { "Attachment exceeds 16 MiB" }
+            attachmentBytes += attachment.content.size
+            require(attachmentBytes <= 32 * 1024 * 1024) { "Attachments exceed 32 MiB" }
+            ExportDocument(compactUuid(), attachment)
+        } }
+        val attachmentCount = attachments.sumOf { it.size }
+        if (attachmentCount > 0) warnings += "1PUX: $attachmentCount attachment(s) exported as linked Document records; destination attachment restore requires verification."
         val passkeyCount = items.count { it.passkey != null }
         if (passkeyCount > 0) {
             warnings += "1Password .1pux does not support exporting Passkey private keys ($passkeyCount passkey(s) omitted)."
         }
 
         val nowSec = System.currentTimeMillis() / 1000L
-        val groupedByVault = linkedMapOf<String, MutableList<VaultItem>>()
-        for (item in items) {
-            if (item.type == ItemType.PASSKEY && item.username.isBlank() && item.password.isBlank() && item.totp == null && item.notes.isBlank()) {
+        val groupedByVault = linkedMapOf<String, MutableList<Pair<VaultItem, List<ExportDocument>>>>()
+        for ((index, item) in items.withIndex()) {
+            if (item.type == ItemType.PASSKEY && item.username.isBlank() && item.password.isBlank() && item.totp == null && item.notes.isBlank() && item.attachments.isEmpty()) {
                 continue
             }
             val vaultName = item.folder.trim().ifBlank { "Personal" }
-            groupedByVault.getOrPut(vaultName) { mutableListOf() }.add(item)
+            groupedByVault.getOrPut(vaultName) { mutableListOf() }.add(item to attachments[index])
         }
 
         val exportData = buildJsonObject {
@@ -117,8 +195,9 @@ object OnePassword1PuxAdapter {
                                     put("type", "P")
                                 }
                                 putJsonArray("items") {
-                                    vaultItems.forEach { item ->
-                                        add(encodeItem(item, nowSec))
+                                    vaultItems.forEach { (item, documents) ->
+                                        add(encodeItem(item, nowSec, documents))
+                                        documents.forEach { doc -> add(encodeDocument(item, doc, nowSec)) }
                                     }
                                 }
                             }
@@ -141,13 +220,24 @@ object OnePassword1PuxAdapter {
             zos.closeEntry()
 
             zos.putNextEntry(ZipEntry("export.data"))
-            zos.write(json.encodeToString(JsonObject.serializer(), exportData).toByteArray(Charsets.UTF_8))
+            val data = json.encodeToString(JsonObject.serializer(), exportData).toByteArray(Charsets.UTF_8)
+            try {
+                require(data.size <= MAX_EXPORT_DATA_BYTES) { "1PUX export.data exceeds 32 MiB" }
+                zos.write(data)
+            } finally { data.fill(0) }
             zos.closeEntry()
+            attachments.flatten().forEach { doc ->
+                ConversionWork.checkpoint()
+                // Keep the original filename only in metadata. Archive paths never use user input.
+                zos.putNextEntry(ZipEntry("files/${doc.id}___attachment.bin"))
+                doc.attachment.content.write(zos)
+                zos.closeEntry()
+            }
         }
         return baos.toByteArray() to warnings
     }
 
-    private fun parseItem(obj: JsonObject, vaultName: String): VaultItem? {
+    private fun parseItem(obj: JsonObject, vaultName: String, documentIds: Set<String>): VaultItem? {
         val category = obj.str("categoryUuid").orEmpty()
         val favorite = (obj.longVal("favIndex") ?: 0L) > 0L
         val createdAt = (obj.longVal("createdAt") ?: (System.currentTimeMillis() / 1000L)) * 1000L
@@ -203,6 +293,7 @@ object OnePassword1PuxAdapter {
                 val fieldId = f.str("id").orEmpty().lowercase()
                 val fieldTitle = f.str("title").orEmpty().ifBlank { fieldId }
                 val valueObj = f["value"] as? JsonObject ?: continue
+                if (valueObj.str("reference") in documentIds) continue // Retained as a linked attachment.
 
                 // TOTP
                 val totpRaw = valueObj.str("totp")
@@ -247,13 +338,13 @@ object OnePassword1PuxAdapter {
                 }
 
                 val (textVal, isHidden) = extractTypedValue(valueObj)
-                if (textVal.isNotBlank()) {
+                if (textVal.isNotEmpty()) {
                     customFields += CustomField(fieldTitle, textVal, isHidden = isHidden)
                 }
             }
         }
 
-        return when (category) {
+        val parsed = when (category) {
             "002" -> VaultItem(
                 type = ItemType.CARD,
                 title = title,
@@ -322,13 +413,33 @@ object OnePassword1PuxAdapter {
                 modifiedAt = modifiedAt
             )
         }
+        val structuredType = when(category) { "004" -> ItemType.IDENTITY; "100" -> ItemType.LICENSE; "109" -> ItemType.WIFI; "114" -> ItemType.SSH_KEY; else -> null }
+        return if(structuredType == null) parsed else parsed.copy(type = structuredType,
+            structuredFields = customFields.mapIndexed { index, field -> "${index + 1}:${field.name}" to field.value }.toMap(), customFields = emptyList())
     }
 
-    private fun encodeItem(item: VaultItem, fallbackNowSec: Long): JsonObject {
+
+    private data class ExportDocument(val id: String, val attachment: VaultAttachment)
+
+    private fun encodeDocument(parent: VaultItem, doc: ExportDocument, now: Long): JsonObject = buildJsonObject {
+        put("uuid", doc.id); put("categoryUuid", "006"); put("state", "active"); put("favIndex", 0)
+        put("createdAt", (parent.createdAt / 1000).takeIf { it > 0 } ?: now)
+        put("updatedAt", (parent.modifiedAt / 1000).takeIf { it > 0 } ?: now)
+        putJsonObject("overview") { put("title", doc.attachment.name); put("subtitle", ""); put("url", "") }
+        putJsonObject("details") {
+            put("notesPlain", "")
+            putJsonObject("documentAttributes") {
+                put("documentId", doc.id); put("fileName", doc.attachment.name); put("decryptedSize", doc.attachment.content.size)
+            }
+        }
+    }
+
+    private fun encodeItem(item: VaultItem, fallbackNowSec: Long, documents: List<ExportDocument>): JsonObject {
+        val exportFields = item.customFields + item.structuredFields.map { (key, value) -> CustomField(key, value, true) }
         val categoryUuid = when (item.type) {
             ItemType.LOGIN, ItemType.TOTP, ItemType.PASSKEY -> "001"
             ItemType.CARD -> "002"
-            ItemType.NOTE -> "003"
+            else -> "003"
         }
         val createdSec = (item.createdAt / 1000L).takeIf { it > 0 } ?: fallbackNowSec
         val updatedSec = (item.modifiedAt / 1000L).takeIf { it > 0 } ?: createdSec
@@ -344,6 +455,7 @@ object OnePassword1PuxAdapter {
             putJsonObject("overview") {
                 put("title", item.title.ifBlank { "Untitled" })
                 put("subtitle", item.username)
+                put("tags", JsonArray(item.tags.map(::JsonPrimitive)))
                 put("url", item.urls.firstOrNull().orEmpty())
                 if (item.urls.isNotEmpty()) {
                     putJsonArray("urls") {
@@ -377,8 +489,19 @@ object OnePassword1PuxAdapter {
                     }
                 }
                 put("notesPlain", item.notes)
+                if(item.history.isNotEmpty()) putJsonArray("passwordHistory") {
+                    item.history.forEach { addJsonObject { put("value", it.password); put("time", it.modifiedAt / 1000) } }
+                }
 
                 putJsonArray("sections") {
+                    if (documents.isNotEmpty()) addJsonObject {
+                        put("title", "Attachments"); put("name", "attachments")
+                        putJsonArray("fields") {
+                            documents.forEachIndexed { index, doc ->
+                                addSectionField("attachment_$index", doc.attachment.name, "reference", doc.id)
+                            }
+                        }
+                    }
                     if (categoryUuid == "002" && item.card != null) {
                         val c = item.card
                         addJsonObject {
@@ -403,7 +526,7 @@ object OnePassword1PuxAdapter {
                         }
                     }
 
-                    if (item.totp != null || item.customFields.isNotEmpty()) {
+                    if (item.totp != null || exportFields.isNotEmpty()) {
                         addJsonObject {
                             put("title", "Details")
                             put("name", "Section_${compactUuid().take(8)}")
@@ -412,7 +535,7 @@ object OnePassword1PuxAdapter {
                                     val uri = KeePassTotpCodec.buildOtpAuthUri(otp, item.title)
                                     addSectionField("TOTP_${compactUuid().take(8)}", "one-time password", "totp", uri)
                                 }
-                                item.customFields.forEachIndexed { idx, cf ->
+                                exportFields.forEachIndexed { idx, cf ->
                                     addSectionField(
                                         id = "field_$idx",
                                         title = cf.name.ifBlank { "Field ${idx + 1}" },
@@ -446,7 +569,7 @@ object OnePassword1PuxAdapter {
         valueObj.str("creditCardType")?.let { return it to false }
         valueObj.longVal("date")?.let { return it.toString() to false }
         valueObj.longVal("monthYear")?.let { return it.toString() to false }
-        return "" to false
+        return if(valueObj.isEmpty()) "" to false else valueObj.toString() to true
     }
 
     private fun extractExportData(bytes: ByteArray): String? {

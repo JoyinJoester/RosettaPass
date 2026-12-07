@@ -25,6 +25,7 @@ object ConversionAudit {
                 val status = when {
                     key == "metadata" && decoded.isNotEmpty() && target in setOf(FormatId.MONICA_ZIP, FormatId.MONICA_ZIP_ENCRYPTED) -> FieldOutcome.REVIEW
                     candidates.any { it == value } -> FieldOutcome.PRESERVED
+                    key == "structured" && item.structuredFields.all { (name, field) -> decoded.any { row -> row.customFields.any { it.name in setOf(name, "Structured:$name") && it.value == field } } } -> FieldOutcome.MAPPED
                     key in cardFieldNames && decoded.any { row -> row.customFields.any {
                         it.name == cardFieldNames[key] && it.value == value
                     } } -> FieldOutcome.MAPPED
@@ -54,8 +55,29 @@ object ConversionAudit {
             ConversionWork.checkpoint()
             require(decoded.items.isNotEmpty()) { "输出文件没有可回读的凭证 / No readable credentials in output" }
             require(decoded.warnings.isEmpty()) { "输出回读发现跳过项，请检查逐项报告 / Output verification skipped records" }
+            val expected = items.flatMap { item -> ConversionWork.checkpoint(); preview(item, target) }
+            verifyRecords(expected, decoded.items)
             return VerifiedExport(bytes, decoded.items.size, warnings)
         } catch (error: Exception) { bytes.fill(0); throw error }
+    }
+
+    /** Compare complete projected records as a multiset, including duplicates and split records.
+     * Generated IDs/timestamps and vendor envelope metadata are not credential content.
+     * Equality is checked on actual values; neither values nor fingerprints enter diagnostics.
+     */
+    fun verifyRecords(expected: List<VaultItem>, actual: List<VaultItem>) {
+        fun content(item: VaultItem) = fields(item).filterKeys { it !in setOf("created", "modified", "metadata") }
+        val remaining = HashMap<Map<String, Any>, Int>()
+        expected.forEach { ConversionWork.checkpoint(); val key = content(it); remaining[key] = (remaining[key] ?: 0) + 1 }
+        require(expected.size == actual.size) { "导出记录数量不一致 / Output record count mismatch" }
+        actual.forEach {
+            ConversionWork.checkpoint()
+            val key = content(it)
+            val count = remaining[key] ?: 0
+            require(count > 0) { "导出字段校验失败，未生成可交付文件 / Output field verification failed" }
+            if (count == 1) remaining.remove(key) else remaining[key] = count - 1
+        }
+        require(remaining.isEmpty()) { "导出缺少记录 / Output records missing" }
     }
 
     private fun preview(item: VaultItem, target: FormatId): List<VaultItem> {
@@ -77,6 +99,10 @@ object ConversionAudit {
     private fun fields(item: VaultItem): Map<String, Any> = buildMap {
         fun value(key: String, data: String) { if (data.isNotEmpty()) put(key, data) }
         put("type", item.type)
+        if(item.structuredFields.isNotEmpty()) put("structured", item.structuredFields)
+        if(item.tags.isNotEmpty()) put("tags", item.tags)
+        if(item.attachments.isNotEmpty()) put("attachments", item.attachments)
+        if(item.history.isNotEmpty()) put("history", item.history.map { fields(it).filterKeys { key -> key !in setOf("created", "modified", "metadata") } })
         value("title", item.title); value("username", item.username); value("password", item.password)
         value("notes", item.notes); value("folder", item.folder)
         if (item.urls.isNotEmpty()) put("urls", item.urls)
@@ -111,6 +137,8 @@ object ConversionAudit {
     fun fieldName(key: String, zh: Boolean): String {
         if (key.startsWith("custom:")) return (if (zh) "自定义字段：" else "Custom field: ") + key.removePrefix("custom:")
         val names = mapOf(
+            "structured" to ("结构化字段" to "Structured fields"), "tags" to ("标签" to "Tags"),
+            "attachments" to ("附件" to "Attachments"), "history" to ("历史版本" to "History"),
             "type" to ("记录类型" to "Record type"), "title" to ("标题" to "Title"),
             "username" to ("账号" to "Username"), "password" to ("密码" to "Password"),
             "urls" to ("网址列表" to "URLs"), "notes" to ("备注" to "Notes"),

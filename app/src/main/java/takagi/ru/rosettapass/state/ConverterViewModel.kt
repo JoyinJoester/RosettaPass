@@ -34,6 +34,7 @@ import takagi.ru.rosettapass.codec.cxf.TransferCallingAppVerifier
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.ItemType
 import takagi.ru.rosettapass.model.VaultBundle
+import takagi.ru.rosettapass.model.VaultItem
 import takagi.ru.rosettapass.codec.otp.*
 import takagi.ru.rosettapass.R
 import java.io.File
@@ -53,7 +54,8 @@ data class PendingUnlockFile(
 data class ExportResultBanner(
     val format: FormatId,
     val count: Int,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val shared: Boolean = false
 )
 
 data class PendingExportPayload(
@@ -62,12 +64,27 @@ data class PendingExportPayload(
     val bytes: ByteArray,
     val count: Int,
     val warnings: List<String>,
+    val sourceItems: List<VaultItem> = emptyList(),
+    val report: Boolean = false,
     val id: String = java.util.UUID.randomUUID().toString()
 )
 
+enum class QueueStatus { WAITING, ACTIVE, DONE, FAILED, SKIPPED }
+data class ImportQueueFile(val uri: Uri, val label: String, val append: Boolean,
+    val format: FormatId?, val status: QueueStatus = QueueStatus.WAITING, val error: String? = null,
+    val id: String = java.util.UUID.randomUUID().toString())
+
 data class ConverterUiState(
+    val saveToDownloads: Boolean = false,
+    val pendingExportReview: List<takagi.ru.rosettapass.codec.ItemAudit>? = null,
+    val pendingCsv: PendingCsv? = null,
+    val incomingFiles: List<Uri> = emptyList(),
+    val confirmWipe: Boolean = false,
+    val importQueue: List<ImportQueueFile> = emptyList(),
+    val queuePaused: Boolean = false,
     val pendingMerge: ImportMergePlan? = null,
     val mergeChoices: Map<Int, MergeChoice> = emptyMap(),
+    val mergeFields: Map<Int, Set<String>> = emptyMap(),
     val qrImportOpen: Boolean = false,
     val qrCollection: OtpQrCollection = OtpQrCollection(),
     val qrError: OtpQrError? = null,
@@ -90,13 +107,128 @@ data class ConverterUiState(
     val snackbarMessage: String? = null
 )
 
+class PendingCsv(val bytes: ByteArray, val name: String, val append: Boolean)
+
 class ConverterViewModel : ViewModel() {
+    companion object {
+        // Activities have separate ViewModels but share one volatile migration session.
+        // Weak keys avoid extending a destroyed Activity's session lifetime.
+        private val sessionModels = java.util.WeakHashMap<ConverterViewModel, Unit>()
+    }
+    private var reviewedItems: List<VaultItem>? = null
+    private var reviewedTarget: FormatId? = null
+    private var reviewIsLossless = false
+    private var lastVerifiedItems: List<VaultItem>? = null
+    private var lastVerifiedTarget: FormatId? = null
+    private var lastVerifiedCount = 0
+    private var targetChosen = false
+    var externalHandoff: Boolean = false
+    private var initialized = false
+
+    fun initialize(context: Context) {
+        if(initialized) return
+        initialized = true
+        val app = context.applicationContext as takagi.ru.rosettapass.RosettaPassApp
+        _ui.update { it.copy(targetFormat = app.workflow.state.value.defaultTarget,
+            snackbarMessage = if(app.consumeInterruptedTask()) "上次内存任务已结束，请重新导入文件 / Previous in-memory task ended; import your files again" else null) }
+    }
     val staging: StateFlow<StagingRepository.StagingState> = StagingRepository.state
 
     private val _ui = MutableStateFlow(ConverterUiState())
     val ui: StateFlow<ConverterUiState> = _ui.asStateFlow()
     private var operation: Job? = null
     private val activeInput = AtomicReference<InputStream?>()
+    private var queueContext: Context? = null
+    private var activeQueueId: String? = null
+    init { sessionModels[this] = Unit }
+
+    fun requestIncoming(context: Context, uris: List<Uri>, append: Boolean = false, external: Boolean = false) {
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null || _ui.value.pendingUnlock != null || _ui.value.pendingCsv != null || _ui.value.pendingSavePayload != null || _ui.value.pendingExportReview != null || _ui.value.showEncryptDialog || _ui.value.qrImportOpen) return
+        if (external) setImportFormatOverride(null)
+        queueContext = context.applicationContext
+        if (!append && staging.value.items.isNotEmpty()) _ui.update { it.copy(incomingFiles = uris.take(100)) }
+        else enqueue(context, uris, append)
+    }
+
+    fun resolveIncoming(append: Boolean?) {
+        val files = _ui.value.incomingFiles
+        _ui.update { it.copy(incomingFiles = emptyList()) }
+        if (append != null) queueContext?.let { enqueue(it, files, append) }
+        else cancelFilePicker()
+    }
+
+    fun cancelFilePicker() { setImportFormatOverride(null) }
+
+    fun handleCustomCsv(context: Context, uri: Uri) {
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null || _ui.value.pendingUnlock != null || _ui.value.pendingCsv != null || _ui.value.pendingSavePayload != null || _ui.value.pendingExportReview != null || _ui.value.showEncryptDialog || _ui.value.qrImportOpen) return
+        startOperation(OperationPhase.READING) {
+            val name = withContext(Dispatchers.IO) { resolveDisplayName(context, uri) }
+            val bytes = readInput(context, uri)
+            _ui.update { it.copy(pendingCsv = PendingCsv(bytes, name, true)) }
+        }
+    }
+
+    fun dismissCsv() {
+        if (_ui.value.isBusy) return
+        _ui.value.pendingCsv?.bytes?.fill(0)
+        _ui.update { it.copy(pendingCsv = null) }
+        advanceQueue()
+    }
+
+    fun confirmCsv(context: Context, mapping: takagi.ru.rosettapass.codec.csv.CsvMapping) {
+        val pending = _ui.value.pendingCsv ?: return
+        startOperation(OperationPhase.IMPORTING) {
+            val bundle = compute { takagi.ru.rosettapass.codec.csv.CustomCsv.import(pending.bytes, pending.name, mapping) }
+            applyImportedBundle(context, bundle, pending.append)
+            pending.bytes.fill(0)
+            _ui.update { it.copy(pendingCsv = null) }
+        }
+    }
+
+    private fun enqueue(context: Context, uris: List<Uri>, append: Boolean) {
+        if (uris.isEmpty()) { cancelFilePicker(); return }
+        queueContext = context.applicationContext
+        val format = _ui.value.selectedImportOverride
+        _ui.update { it.copy(importQueue = uris.distinct().take(100).mapIndexed { index, uri ->
+            ImportQueueFile(uri, "${index + 1}", append || index > 0, format)
+        }, selectedImportOverride = null, queuePaused = false) }
+        advanceQueue()
+    }
+
+    private fun updateQueue(status: QueueStatus, error: String? = null) {
+        val id = activeQueueId ?: return
+        _ui.update { it.copy(importQueue = it.importQueue.map { row -> if (row.id == id) row.copy(status = status, error = error) else row }) }
+    }
+
+    private fun advanceQueue() {
+        val state = _ui.value
+        if (state.isBusy || state.queuePaused || state.pendingUnlock != null || state.pendingMerge != null || state.pendingCsv != null || state.qrImportOpen) return
+        activeQueueId?.let { id ->
+            if (state.importQueue.any { it.id == id && it.status == QueueStatus.ACTIVE }) updateQueue(QueueStatus.DONE)
+            activeQueueId = null
+        }
+        val next = _ui.value.importQueue.firstOrNull { it.status == QueueStatus.WAITING } ?: return
+        val context = queueContext ?: return
+        activeQueueId = next.id
+        updateQueue(QueueStatus.ACTIVE)
+        handlePickedFile(context, next.uri, next.append, next.format)
+    }
+
+    fun retryQueued(id: String) {
+        if (_ui.value.isBusy) return
+        _ui.update { it.copy(importQueue = it.importQueue.map { row ->
+            if (row.id == id && row.status == QueueStatus.FAILED) row.copy(status = QueueStatus.WAITING, append = true, error = null) else row
+        }, queuePaused = false) }
+        advanceQueue()
+    }
+
+    fun resumeQueue() { _ui.update { it.copy(queuePaused = false) }; advanceQueue() }
+
+    fun requestWipe(context: Context, message: String) {
+        if (_ui.value.isBusy) return
+        if (staging.value.dirty) _ui.update { it.copy(confirmWipe = true) } else wipeAll(context, message)
+    }
+    fun dismissWipe() { _ui.update { it.copy(confirmWipe = false) } }
 
     private fun startOperation(
         phase: OperationPhase,
@@ -109,6 +241,8 @@ class ConverterViewModel : ViewModel() {
         operation = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try { block() }
             catch (cancelled: CancellationException) {
+                if(_ui.value.pendingUnlock == null) updateQueue(QueueStatus.SKIPPED)
+                _ui.update { it.copy(queuePaused = true) }
                 _ui.update { it.copy(snackbarMessage = "操作已取消，暂存数据未改变 / Cancelled; staged data unchanged") }
                 throw cancelled
             } catch (error: Exception) {
@@ -117,10 +251,12 @@ class ConverterViewModel : ViewModel() {
                     throw CancellationException("Operation cancelled", error)
                 }
                 onError(error)
+                if (_ui.value.pendingUnlock == null) updateQueue(QueueStatus.FAILED, error.javaClass.simpleName)
             }
             finally {
                 _ui.update { it.copy(isBusy = false, busyPhase = null, canCancel = false, isCancelling = false) }
                 operation = null
+                advanceQueue()
             }
         }
         operation?.start()
@@ -165,13 +301,14 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun openQrImport() {
-        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null || _ui.value.pendingCsv != null || _ui.value.pendingUnlock != null || _ui.value.pendingSavePayload != null || _ui.value.pendingExportReview != null || _ui.value.showEncryptDialog) return
         _ui.update { it.copy(qrImportOpen = true, qrError = null) }
     }
 
     fun closeQrImport() {
         if (_ui.value.isBusy) return
         _ui.update { it.copy(qrImportOpen = false, qrCollection = OtpQrCollection(), qrError = null) }
+        updateQueue(QueueStatus.SKIPPED); advanceQueue()
     }
 
     fun clearQrImport() {
@@ -187,7 +324,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     private fun readQr(read: suspend () -> List<String>) {
-        if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
+        if (_ui.value.isBusy || _ui.value.pendingMerge != null || _ui.value.pendingCsv != null || _ui.value.pendingUnlock != null || _ui.value.pendingSavePayload != null || _ui.value.pendingExportReview != null || _ui.value.showEncryptDialog) return
         _ui.update { it.copy(qrImportOpen = true, qrError = null) }
         startOperation(OperationPhase.QR, onError = { error ->
             _ui.update { it.copy(qrError = (error as? OtpQrException)?.reason ?: OtpQrError.INVALID) }
@@ -214,6 +351,7 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun setTargetFormat(format: FormatId) {
+        targetChosen = true
         _ui.update { it.copy(targetFormat = format, lastExportResult = null) }
     }
 
@@ -233,6 +371,8 @@ class ConverterViewModel : ViewModel() {
         if (_ui.value.isBusy) return
         _ui.value.pendingUnlock?.bytes?.fill(0)
         _ui.update { it.copy(pendingUnlock = null, unlockError = null) }
+        updateQueue(QueueStatus.SKIPPED)
+        advanceQueue()
     }
 
     fun dismissEncryptDialog() {
@@ -286,7 +426,8 @@ class ConverterViewModel : ViewModel() {
                     sourceLabel = "CXF · $label",
                     sourceFormat = FormatId.CXF_SYSTEM,
                     items = decoded.items,
-                    warnings = warnings
+                    warnings = warnings,
+                    accounting = decoded.accounting
                 )
                 applyImportedBundle(activity, bundle, appendMode)
             } catch (_: ImportCredentialsCancellationException) {
@@ -295,18 +436,22 @@ class ConverterViewModel : ViewModel() {
         }
     }
 
-    fun handlePickedFile(context: Context, uri: Uri, appendMode: Boolean) {
+    fun handlePickedFile(context: Context, uri: Uri, appendMode: Boolean, requestedFormat: FormatId? = _ui.value.selectedImportOverride) {
         if (_ui.value.isBusy || _ui.value.pendingMerge != null) return
         if (runCatching { context.contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false)) {
             readQrImages(context, listOf(uri))
             return
         }
-        val override = _ui.value.selectedImportOverride
+        val override = requestedFormat
+        setImportFormatOverride(null)
         startOperation(OperationPhase.READING) {
             _ui.update { it.copy(lastExportResult = null, unlockError = null) }
             var input: ByteArray? = null
             try {
                 val fileName = withContext(Dispatchers.IO) { resolveDisplayName(context, uri) }
+            val queueId = activeQueueId
+            _ui.update { it.copy(importQueue = it.importQueue.map { row -> if(row.id == queueId) row.copy(label = fileName) else row }) }
+                _ui.update { it.copy(importQueue = it.importQueue.map { row -> if (row.id == activeQueueId) row.copy(label = fileName) else row }) }
                 val bytes = readInput(context, uri)
                 input = bytes
                 phase(OperationPhase.DETECTING)
@@ -367,6 +512,88 @@ class ConverterViewModel : ViewModel() {
 
     fun beginFileExport(shareMode: Boolean) {
         if (_ui.value.isBusy || _ui.value.pendingSavePayload != null || _ui.value.pendingMerge != null) return
+        val selected = staging.value.selectedItems
+        val target = _ui.value.targetFormat
+        if(selected.isEmpty() || target == FormatId.CXF_SYSTEM) return
+        startOperation(OperationPhase.CHECKING) {
+            val reports = compute { selected.map { ConversionWork.checkpoint(); ConversionAudit.inspect(it, target) } }
+            reviewedItems = selected; reviewedTarget = target
+            reviewIsLossless = reports.all { !it.failed && it.outputCount > 0 && it.fields.none { field ->
+                field.key !in setOf("created", "modified", "metadata") && field.outcome in setOf(takagi.ru.rosettapass.codec.FieldOutcome.LOST, takagi.ru.rosettapass.codec.FieldOutcome.CHANGED)
+            } }
+            _ui.update { it.copy(pendingExportReview = reports, exportToShareAfterEncrypt = shareMode) }
+        }
+    }
+
+    fun beginDownloadsExport() {
+        if(_ui.value.isBusy) return
+        _ui.update { it.copy(saveToDownloads = true) }
+        beginFileExport(false)
+    }
+    fun beginPickerExport(share: Boolean) {
+        if(_ui.value.isBusy) return
+        _ui.update { it.copy(saveToDownloads = false) }
+        beginFileExport(share)
+    }
+
+    fun writeExportToDownloads(context: Context, payload: PendingExportPayload) {
+        if(android.os.Build.VERSION.SDK_INT < 29) return
+        startOperation(OperationPhase.SAVING, cancellable = false) {
+            _ui.update { it.copy(pendingSavePayload = null, lastExportResult = null) }
+            var destination: Uri? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, payload.suggestedName)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, if(payload.report) "application/json" else payload.format.mimeType)
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/RosettaPass")
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Cannot create download")
+                    destination = uri
+                    context.contentResolver.openOutputStream(uri, "w")?.use { it.write(payload.bytes); it.flush() }
+                        ?: error("Cannot write download")
+                    val saved = context.contentResolver.openInputStream(uri)?.use { it.readVaultBytes(128 * 1024 * 1024) }
+                        ?: error("Cannot verify saved download")
+                    try { require(saved.contentEquals(payload.bytes)) { "Saved file verification failed" } } finally { saved.fill(0) }
+                    require(context.contentResolver.update(uri, android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    }, null, null) == 1) { "Cannot publish verified download" }
+                }
+                if(!payload.report) StagingRepository.markSaved(payload.sourceItems)
+                _ui.update { it.copy(snackbarMessage = "已保存到 Download/RosettaPass / Saved to Download/RosettaPass",
+                    lastExportResult = if(payload.report) null else ExportResultBanner(payload.format, payload.count, payload.warnings)) }
+            } catch(error: Exception) {
+                withContext(Dispatchers.IO) { destination?.let { runCatching { context.contentResolver.delete(it, null, null) } } }
+                throw error
+            } finally { payload.bytes.fill(0) }
+        }
+    }
+
+    fun dismissExportReview() { _ui.update { it.copy(pendingExportReview = null) } }
+
+    fun confirmExportReview() {
+        val reports = _ui.value.pendingExportReview ?: return
+        if(reports.any { it.failed }) return
+        val shareMode = _ui.value.exportToShareAfterEncrypt
+        _ui.update { it.copy(pendingExportReview = null) }
+        beginReviewedExport(shareMode)
+    }
+
+    fun prepareReport(includeLabels: Boolean = false) {
+        if(_ui.value.isBusy || _ui.value.pendingSavePayload != null) return
+        val state = staging.value
+        val target = _ui.value.targetFormat
+        startOperation(OperationPhase.CHECKING) {
+            val bytes = compute { takagi.ru.rosettapass.codec.MigrationReport.bytes(state, target, includeLabels, state.selectedItems == lastVerifiedItems && target == lastVerifiedTarget, lastVerifiedCount) }
+            _ui.update { it.copy(pendingSavePayload = PendingExportPayload(target, "migration-report.json", bytes,
+                state.selectedItems.size, emptyList(), report = true), exportToShareAfterEncrypt = false, saveToDownloads = android.os.Build.VERSION.SDK_INT >= 29) }
+        }
+    }
+
+    private fun beginReviewedExport(shareMode: Boolean) {
+        if (_ui.value.isBusy || _ui.value.pendingSavePayload != null || _ui.value.pendingMerge != null) return
         val target = _ui.value.targetFormat
         if (target == FormatId.CXF_SYSTEM) return
         val selected = staging.value.selectedItems
@@ -389,6 +616,9 @@ class ConverterViewModel : ViewModel() {
     }
 
     private fun executeExport(target: FormatId, password: String?, shareMode: Boolean) {
+        if(staging.value.selectedItems != reviewedItems || target != reviewedTarget) {
+            _ui.update { it.copy(snackbarMessage = "记录或目标已变化，请重新检查 / Records or destination changed; review again") }; return
+        }
         if (_ui.value.isBusy || _ui.value.pendingSavePayload != null) return
         val selected = staging.value.selectedItems
         if (selected.isEmpty()) return
@@ -400,12 +630,14 @@ class ConverterViewModel : ViewModel() {
                     ConversionAudit.exportVerified(selected, target, password) { phase(OperationPhase.VERIFYING) }
                         .also { output = it.bytes }
                 }
+                lastVerifiedItems = selected; lastVerifiedTarget = target; lastVerifiedCount = verified.readableCount
                 val payload = PendingExportPayload(
                     format = target,
                     suggestedName = FormatRegistry.suggestedFileName(target),
                     bytes = verified.bytes,
                     count = verified.readableCount,
-                    warnings = verified.warnings
+                    warnings = verified.warnings,
+                    sourceItems = if(reviewIsLossless) selected else emptyList()
                 )
                 _ui.update {
                     it.copy(
@@ -436,6 +668,8 @@ class ConverterViewModel : ViewModel() {
                         lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings)
                     )
                 }
+                if(payload.report) _ui.update { it.copy(lastExportResult = null, snackbarMessage = "迁移报告已保存 / Migration report saved") }
+                else StagingRepository.markSaved(payload.sourceItems)
             } finally { payload.bytes.fill(0) }
         }
     }
@@ -447,7 +681,8 @@ class ConverterViewModel : ViewModel() {
         var created: File? = null
         try {
             return withContext(Dispatchers.IO) {
-                ShareExportCache(context.cacheDir).create(payload.suggestedName, payload.bytes).also { created = it }
+                val lifetime = (context.applicationContext as takagi.ru.rosettapass.RosettaPassApp).workflow.state.value.shareMinutes * 60_000L
+                ShareExportCache(context.cacheDir).create(payload.suggestedName, payload.bytes, lifetime).also { created = it }
             }
         } catch (error: Exception) { created?.delete(); throw error }
         finally {
@@ -461,7 +696,7 @@ class ConverterViewModel : ViewModel() {
         _ui.update {
             it.copy(
                 pendingSavePayload = null,
-                lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings),
+                lastExportResult = ExportResultBanner(payload.format, payload.count, payload.warnings, shared = true),
                 snackbarMessage = context.getString(R.string.share_expiry_hint)
             )
         }
@@ -472,14 +707,35 @@ class ConverterViewModel : ViewModel() {
         _ui.update { it.copy(lastExportResult = null, snackbarMessage = error.message ?: "Unable to share file") }
     }
 
-    fun wipeAll(context: Context, toastMessage: String) {
-        if (_ui.value.isBusy) return
-        _ui.value.pendingUnlock?.bytes?.fill(0)
-        _ui.value.pendingSavePayload?.bytes?.fill(0)
+    fun wipeAll(context: Context, toastMessage: String): Boolean {
+        val models = sessionModels.keys.toList()
+        if (models.any { it.ui.value.isBusy } || StagingRepository.activeTransfers > 0) {
+            _ui.update { it.copy(snackbarMessage = "请等待当前操作结束 / Wait for the current operation") }
+            return false
+        }
+        models.forEach { it.clearPendingSession(toastMessage) }
         StagingRepository.clear()
         ShareExportCache(context.cacheDir).clear()
+        refreshCxfRegistration(context)
+        return true
+    }
+
+    private fun clearPendingSession(toastMessage: String) {
+        _ui.value.pendingUnlock?.bytes?.fill(0)
+        _ui.value.pendingSavePayload?.bytes?.fill(0)
+        _ui.value.pendingCsv?.bytes?.fill(0)
+        externalHandoff = false
+        activeQueueId = null
+        targetChosen = false
+        reviewedItems = null; reviewedTarget = null; reviewIsLossless = false
+        lastVerifiedItems = null; lastVerifiedTarget = null; lastVerifiedCount = 0
+        queueContext = null
         _ui.update {
             it.copy(
+                selectedImportOverride = null,
+                pendingExportReview = null,
+                pendingCsv = null,
+                incomingFiles = emptyList(), confirmWipe = false, importQueue = emptyList(), queuePaused = false,
                 activeTypeFilter = null,
                 searchQuery = "",
                 lastExportResult = null,
@@ -491,11 +747,10 @@ class ConverterViewModel : ViewModel() {
                 qrCollection = OtpQrCollection(),
                 qrError = null,
                 pendingMerge = null,
-                mergeChoices = emptyMap(),
+                mergeChoices = emptyMap(), mergeFields = emptyMap(),
                 snackbarMessage = toastMessage
             )
         }
-        refreshCxfRegistration(context)
     }
 
     private suspend fun applyImportedBundle(context: Context, bundle: VaultBundle, appendMode: Boolean) {
@@ -507,7 +762,7 @@ class ConverterViewModel : ViewModel() {
         val baseline = staging.value.items
         val plan = compute { ImportMerge.prepare(baseline, bundle, replaceAll = !appendMode) }
         if (plan.conflicts.isNotEmpty()) {
-            _ui.update { it.copy(pendingMerge = plan, mergeChoices = emptyMap(), lastExportResult = null) }
+            _ui.update { it.copy(pendingMerge = plan, mergeChoices = emptyMap(), mergeFields = emptyMap(), lastExportResult = null) }
             return
         }
         val merged = compute { ImportMerge.resolve(plan, emptyMap()) }
@@ -518,14 +773,26 @@ class ConverterViewModel : ViewModel() {
 
     fun chooseMerge(index: Int, choice: MergeChoice) {
         val conflict = _ui.value.pendingMerge?.conflicts?.firstOrNull { it.incomingIndex == index } ?: return
-        if (choice == MergeChoice.REPLACE && !conflict.canReplace) return
+        if (choice in setOf(MergeChoice.REPLACE, MergeChoice.MERGE) && !conflict.canReplace) return
         _ui.update { it.copy(mergeChoices = it.mergeChoices + (index to choice)) }
     }
 
-    fun cancelMerge() { if (!_ui.value.isBusy) _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) } }
+    fun chooseMergeField(index: Int, key: String) {
+        if(_ui.value.isBusy) return
+        _ui.update { state ->
+            val current = state.mergeFields[index].orEmpty()
+            state.copy(mergeFields = state.mergeFields + (index to if(key in current) current - key else current + key))
+        }
+    }
+
+    fun cancelMerge() {
+        if (_ui.value.isBusy) return
+        _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap(), mergeFields = emptyMap()) }
+        updateQueue(QueueStatus.SKIPPED); advanceQueue()
+    }
 
     fun chooseAllMerges(choice: MergeChoice) {
-        if (choice == MergeChoice.REPLACE) return
+        if (choice in setOf(MergeChoice.REPLACE, MergeChoice.MERGE)) return
         val plan = _ui.value.pendingMerge ?: return
         _ui.update { it.copy(mergeChoices = plan.conflicts.associate { conflict -> conflict.incomingIndex to choice }) }
     }
@@ -536,26 +803,20 @@ class ConverterViewModel : ViewModel() {
         val plan = state.pendingMerge ?: return
         if (plan.conflicts.any { it.incomingIndex !in state.mergeChoices }) return
         startOperation(OperationPhase.CHECKING) {
-            val merged = compute { ImportMerge.resolve(plan, state.mergeChoices) }
+            val merged = compute { ImportMerge.resolve(plan, state.mergeChoices, state.mergeFields) }
             currentCoroutineContext().ensureActive()
             StagingRepository.applyResolvedMerge(plan, state.mergeChoices, merged)
-            _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap()) }
+            _ui.update { it.copy(pendingMerge = null, mergeChoices = emptyMap(), mergeFields = emptyMap()) }
             finishImport(context, plan.bundle, appendMode = !plan.replaceAll)
         }
     }
 
     private fun finishImport(context: Context, bundle: VaultBundle, appendMode: Boolean) {
         // Smart default target: if imported via CXF, suggest KDBX; if imported from file, suggest CXF System or Bitwarden JSON
-        val smartTarget = when (bundle.sourceFormat) {
-            FormatId.CXF_SYSTEM, FormatId.CXF_JSON -> FormatId.KEEPASS_KDBX
-            FormatId.KEEPASS_KDBX -> FormatId.CXF_SYSTEM
-            FormatId.BITWARDEN_JSON, FormatId.BITWARDEN_JSON_ENCRYPTED -> FormatId.CXF_SYSTEM
-            FormatId.AEGIS_JSON, FormatId.STRATUM_BACKUP, FormatId.STEAM_MAFILE, FormatId.OTP_URI_TXT -> FormatId.KEEPASS_KDBX
-            else -> FormatId.CXF_SYSTEM
-        }.let { if (it == FormatId.CXF_SYSTEM && !_ui.value.cxfRegistered) FormatId.KEEPASS_KDBX else it }
+        val smartTarget = (context.applicationContext as takagi.ru.rosettapass.RosettaPassApp).workflow.state.value.defaultTarget
         _ui.update {
             it.copy(
-                targetFormat = if (appendMode) it.targetFormat else smartTarget,
+                targetFormat = if (appendMode || targetChosen) it.targetFormat else smartTarget,
                 activeTypeFilter = null,
                 searchQuery = "",
                 lastExportResult = null
@@ -575,13 +836,15 @@ class ConverterViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        sessionModels.remove(this)
         val unlock = _ui.value.pendingUnlock?.bytes
         val export = _ui.value.pendingSavePayload?.bytes
+        val csv = _ui.value.pendingCsv?.bytes
         val running = operation
         running?.cancel()
         closeActiveInput()
-        if (running != null) running.invokeOnCompletion { unlock?.fill(0); export?.fill(0) }
-        else { unlock?.fill(0); export?.fill(0) }
+        if (running != null) running.invokeOnCompletion { unlock?.fill(0); export?.fill(0); csv?.fill(0) }
+        else { unlock?.fill(0); export?.fill(0); csv?.fill(0) }
         super.onCleared()
     }
 }

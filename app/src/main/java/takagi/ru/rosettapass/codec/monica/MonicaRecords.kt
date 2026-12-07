@@ -146,7 +146,7 @@ internal object MonicaRecords {
         record["notes"] = JsonPrimitive(item.notes)
         val kind = when (item.type) {
             ItemType.LOGIN -> "PASSWORD"
-            ItemType.NOTE -> "NOTE"
+            ItemType.NOTE, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> "NOTE"
             ItemType.TOTP -> "TOTP"
             ItemType.CARD -> "BANK_CARD"
             ItemType.PASSKEY -> "PASSKEY"
@@ -168,7 +168,7 @@ internal object MonicaRecords {
                     record["appPackageName"] = JsonPrimitive(app.str("packageName")); record["appName"] = JsonPrimitive(app.str("name"))
                 }
             }
-            ItemType.NOTE -> {
+            ItemType.NOTE, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> {
                 if (source?.kind == "NOTE") {
                     // The UI only selects records, so retain native body/tags/custom fields verbatim.
                     record["notes"] = source.record["notes"] ?: JsonPrimitive("")

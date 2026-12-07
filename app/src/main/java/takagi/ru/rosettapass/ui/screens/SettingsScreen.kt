@@ -43,6 +43,7 @@ fun SettingsScreen(
             SettingsSubpageTopBar(stringResource(R.string.nav_settings), onBack)
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+                WorkflowSettingsSection()
                 SettingsSection(title = stringResource(R.string.settings_title)) {
                     SettingsItem(
                         icon = Icons.Rounded.Palette,

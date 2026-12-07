@@ -107,7 +107,8 @@ object FormatRegistry {
                     sourceLabel = if (fileName.isNotBlank()) fileName else decoded.exporterName,
                     sourceFormat = format,
                     items = decoded.items,
-                    warnings = warnings
+                    warnings = warnings,
+                    accounting = decoded.accounting
                 )
             }
 
@@ -205,7 +206,7 @@ object FormatRegistry {
                 FormatId.BITWARDEN_JSON, FormatId.BITWARDEN_JSON_ENCRYPTED -> {
                     if (item.type == ItemType.PASSKEY && item.username.isBlank() && item.password.isBlank() && item.totp == null) {
                         item.passkey?.algorithm == PasskeyPrivateKeySupport.ALGORITHM_ES256 && item.passkey.blobs == null
-                    } else true
+                    } else item.type in target.supportedTypes
                 }
                 FormatId.KEEPASS_KDBX -> true
                 FormatId.ONEPASSWORD_1PUX -> item.type != ItemType.PASSKEY || item.username.isNotBlank() || item.password.isNotBlank() || item.totp != null || item.notes.isNotBlank()

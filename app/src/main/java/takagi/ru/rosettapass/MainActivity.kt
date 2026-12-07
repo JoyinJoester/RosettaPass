@@ -38,8 +38,13 @@ import takagi.ru.rosettapass.ui.screens.SettingsScreen
 import takagi.ru.rosettapass.ui.screens.OtpQrImportScreen
 import takagi.ru.rosettapass.ui.theme.RosettaPassTheme
 
-class MainActivity : FragmentActivity() {
+class MainActivity : SessionActivity() {
     private val viewModel: ConverterViewModel by viewModels()
+    override val handingOff: Boolean get() = viewModel.externalHandoff
+    override fun clearSession(): Boolean {
+        if(viewModel.ui.value.isBusy) return false
+        return viewModel.wipeAll(this, "任务已清空 / Session cleared")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,15 +52,18 @@ class MainActivity : FragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        viewModel.initialize(this)
 
         if (savedInstanceState == null) handleIncomingIntent(intent)
 
         setContent {
             RosettaPassTheme {
+                GuardSession {
                 RosettaPassMainShell(
                     activity = this,
                     viewModel = viewModel
                 )
+                }
             }
         }
     }
@@ -77,7 +85,7 @@ class MainActivity : FragmentActivity() {
         if (uri != null) {
             val mime = runCatching { contentResolver.getType(uri) }.getOrNull() ?: intent.type
             if (mime?.startsWith("image/") == true) viewModel.readQrImages(this, listOf(uri))
-            else viewModel.handlePickedFile(this, uri, appendMode = false)
+            else viewModel.requestIncoming(this, listOf(uri), external = true)
         } else {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf {
                 it.trim().startsWith("otpauth://", true) || it.trim().startsWith("otpauth-migration://", true)
@@ -120,16 +128,17 @@ private fun RosettaPassMainShell(
     }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.handlePickedFile(context, uri, appendMode = pendingAppendMode)
-        }
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.externalHandoff = false
+        if (uris.isNotEmpty()) viewModel.requestIncoming(context, uris, append = pendingAppendMode)
+        else viewModel.cancelFilePicker()
     }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
+        viewModel.externalHandoff = false
         val payload = ui.pendingSavePayload
         if (uri != null && payload != null) {
             viewModel.writeExportToUri(context, uri, payload)
@@ -137,6 +146,11 @@ private fun RosettaPassMainShell(
             payload?.bytes?.fill(0)
             viewModel.consumePendingSave()
         }
+    }
+
+    val customCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.externalHandoff = false
+        if(uri != null) viewModel.handleCustomCsv(context, uri)
     }
 
     LaunchedEffect(ui.pendingSavePayload) {
@@ -160,8 +174,12 @@ private fun RosettaPassMainShell(
             } catch (error: Exception) {
                 viewModel.reportShareFailure(error)
             }
+        } else if(ui.saveToDownloads) {
+            launchedExportId = payload.id
+            viewModel.writeExportToDownloads(context, payload)
         } else {
             launchedExportId = payload.id
+            viewModel.externalHandoff = true
             createDocumentLauncher.launch(payload.suggestedName)
         }
     }
@@ -188,15 +206,20 @@ private fun RosettaPassMainShell(
                 onImportCxf = { append -> viewModel.importViaCxf(activity, append) },
                 onPickFile = { append ->
                     pendingAppendMode = append
+                    viewModel.externalHandoff = true
                     openDocumentLauncher.launch(arrayOf("*/*"))
                 },
                 onSelectImportOverride = viewModel::setImportFormatOverride,
                 onSelectTargetFormat = viewModel::setTargetFormat,
                 onOpenInspector = { showInspector = true },
-                onExportFile = { viewModel.beginFileExport(shareMode = false) },
-                onShareFile = { viewModel.beginFileExport(shareMode = true) },
+                onExportFile = { viewModel.beginPickerExport(false) },
+                onShareFile = { viewModel.beginPickerExport(true) },
+                onSaveDownloads = viewModel::beginDownloadsExport,
                 onRefreshCxf = { viewModel.refreshCxfRegistration(context) },
-                onWipeAll = { viewModel.wipeAll(context, wipeMessage) },
+                onWipeAll = { viewModel.requestWipe(context, wipeMessage) },
+                onRetryQueued = viewModel::retryQueued, onResumeQueue = viewModel::resumeQueue,
+                onCustomCsv = { viewModel.externalHandoff = true; customCsvLauncher.launch(arrayOf("*/*")) },
+                onExportReport = viewModel::prepareReport,
                 onImportQr = { selectedTab = 0; viewModel.openQrImport() },
                 modifier = Modifier.padding(padding)
             )
@@ -209,6 +232,21 @@ private fun RosettaPassMainShell(
                 modifier = Modifier.padding(padding), onBack = { selectedTab = 0 })
         }
     }
+
+    if (ui.incomingFiles.isNotEmpty()) AlertDialog(onDismissRequest = { viewModel.resolveIncoming(null) },
+        title = { Text(if (isZh) "如何导入新文件？" else "Import new files") },
+        text = { Text(if (isZh) "追加会合并现有记录；替换会移除当前暂存，导入成功后可撤销。" else "Add merges with staged records. Replace removes current staging after a successful import; you can undo it.") },
+        confirmButton = { TextButton(onClick = { viewModel.resolveIncoming(true) }) { Text(if (isZh) "追加" else "Add") } },
+        dismissButton = { Row {
+            TextButton(onClick = { viewModel.resolveIncoming(false) }) { Text(if (isZh) "替换" else "Replace") }
+            TextButton(onClick = { viewModel.resolveIncoming(null) }) { Text(if (isZh) "取消" else "Cancel") }
+        } })
+
+    if (ui.confirmWipe) AlertDialog(onDismissRequest = viewModel::dismissWipe,
+        title = { Text(if (isZh) "清空尚未保存的数据？" else "Clear unsaved data?") },
+        text = { Text(if (isZh) "将清除暂存、撤销记录和分享缓存。此操作无法撤销。" else "This clears staging, undo history and shared files. It cannot be undone.") },
+        confirmButton = { TextButton(onClick = { viewModel.wipeAll(context, wipeMessage) }) { Text(if (isZh) "确认清空" else "Clear data") } },
+        dismissButton = { TextButton(onClick = viewModel::dismissWipe) { Text(if (isZh) "取消" else "Cancel") } })
 
     if (showInspector && staging.items.isNotEmpty()) {
         ItemInspectorSheet(
@@ -225,9 +263,23 @@ private fun RosettaPassMainShell(
         )
     }
 
+    ui.pendingCsv?.let { pending -> takagi.ru.rosettapass.ui.components.CsvMappingEditor(pending, ui.isBusy,
+        { viewModel.confirmCsv(context, it) }, viewModel::dismissCsv) }
+
+    ui.pendingExportReview?.let { reports ->
+        val losses = reports.count { row -> row.failed || row.outputCount == 0 || row.fields.any { it.outcome in setOf(takagi.ru.rosettapass.codec.FieldOutcome.LOST, takagi.ru.rosettapass.codec.FieldOutcome.CHANGED) } }
+        AlertDialog(onDismissRequest = viewModel::dismissExportReview,
+            title = { Text(if(isZh) "确认转换检查" else "Confirm conversion review") },
+            text = { Column {
+                Text(if(isZh) "${reports.size} 条来源记录，预计输出 ${reports.sumOf { it.outputCount }} 条；$losses 条存在字段变化或丢失。" else "${reports.size} source records, ${reports.sumOf { it.outputCount }} projected outputs; $losses records with changed or missing fields.")
+                Text(if(isZh) "查看逐项转换检查可了解具体字段。目标应用恢复仍需单独确认。" else "Use the field review for details. Verify restoration in the destination app separately.")
+            } }, confirmButton = { TextButton(onClick = viewModel::confirmExportReview, enabled = reports.none { it.failed }) { Text(if(isZh) "确认并继续" else "Confirm and continue") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissExportReview) { Text(if(isZh) "返回检查" else "Back to review") } })
+    }
+
     ui.pendingMerge?.let { plan ->
         ImportMergeReview(plan, ui.mergeChoices, viewModel::chooseMerge,
-            { viewModel.confirmMerge(context) }, viewModel::cancelMerge, viewModel::chooseAllMerges)
+            { viewModel.confirmMerge(context) }, viewModel::cancelMerge, viewModel::chooseAllMerges, ui.mergeFields, viewModel::chooseMergeField)
     }
 
     ui.pendingUnlock?.let { pending ->

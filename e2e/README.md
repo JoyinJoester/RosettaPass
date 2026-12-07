@@ -7,6 +7,19 @@
 
 模块默认不加入工程；传入 `-Pe2e` 才启用，永远不会打包进正式 APK。
 
+1.3.0 工作台的设备验证包含：`downloadsAndAnonymousReportThroughReleaseUi`（实际下载与匿名报告）、
+`customCsvMappingTemplateThroughReleaseUi`（映射与模板复用）、`selectiveMergeKeepsUncheckedFieldsThroughReleaseUi`（只替换勾选字段）、
+`editorUndoWizardAndOtpWorkspaceThroughReleaseUi`（编辑/撤销/向导/默认隐藏二维码）、
+`workflowSettingsAndLanguageSurviveRestart`（语言、隐私设置重启保持）。
+`backgroundLockUsesActualAndroidCredentialPrompt` 必须显式传入 `-e testDevicePin true`：仅在未设锁屏密码的专用可丢弃模拟器中运行，
+临时设置合成 PIN `246810`、验收系统认证，并在结束时清除；不得指向个人设备。
+所有操作使用 ADB + instrumentation/UiAutomator，不依赖电脑鼠标。
+
+固定回归入口为 `python tools/run-release-e2e.py --serial <isolated-serial>`：
+包含 14 项分享/下载/工作台场景及 5 项独立 SAF 场景，检查 instrumentation 的实际结果，
+并保留失败层级与 crash 日志。`--suite share` 仅运行前 14 项，不能据此宣称 SAF 通过。
+GitHub CI 分别在 API 32/35 上运行 debug 和 R8 release；release 使用临时验收签名。
+
 ```powershell
 .\gradlew.bat -Pe2e :e2e:assembleDebug :e2e:assembleDebugAndroidTest
 adb -s <serial> install -r app/build/outputs/apk/release/app-release-local-test.apk
@@ -76,6 +89,10 @@ KeePassDX 需要安装 `com.kunzisoft.keepass.libre`；测试通过它自己的�
 检查账号列表的标题和用户名。Monica 需要已初始化且已解锁的英文测试环境，并使用
 `ModernVisibleLauncherAlias` 启动入口；测试从备份页面恢复加密 ZIP 并确认 2 条成功、0 跳过、0 失败。
 不要将 `monicaPackage` 指向真实密码库。两个测试都不验证实际网站登录，密码精确值由文件测试单独覆盖。
+
+另有 `keepassDxOpensSharedDatabase`：RosettaPass 加密分享给独立接收端，接收端以普通
+`ACTION_VIEW` 和临时读取授权交给原版 KeePassDX，检查其实际解锁与条目展示。
+它独立于 `keepassDxOpensConvertedDatabase` 的文件选择器路径，不能替代后者的失败记录。
 
 Python 校验依赖 `pykeepass` 和 `pycryptodome`，分别使用 Python CSV/JSON、PyKeePass、
 独立 PBKDF2/AES-GCM 和 ZIP 解析验证产物，不调用 RosettaPass 导入器。

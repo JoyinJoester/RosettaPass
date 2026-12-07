@@ -61,7 +61,8 @@ object TwoFasAdapter {
                     totp = OtpCredential(secret, o.text("issuer"), account, period, digits, algorithm, type, counter))
             } catch (_: Exception) { throw IllegalArgumentException("Invalid 2FAS record ${index + 1}") }
         }
-        return VaultBundle(label, if (encrypted) FormatId.TWO_FAS_ENCRYPTED else FormatId.TWO_FAS_JSON, items, warnings)
+        return VaultBundle(label, if (encrypted) FormatId.TWO_FAS_ENCRYPTED else FormatId.TWO_FAS_JSON, items, warnings,
+            SourceAccounting(services.size, items.size, services.size - items.size))
     }
 
     fun canExport(item: VaultItem): Boolean = item.totp?.let { it.otpType in setOf(OtpType.TOTP, OtpType.HOTP) &&

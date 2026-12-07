@@ -93,7 +93,8 @@ object CxfCredentialCodec {
     data class DecodedResult(
         val exporterName: String,
         val items: List<VaultItem>,
-        val skipped: Map<SkipReason, Int>
+        val skipped: Map<SkipReason, Int>,
+        val accounting: SourceAccounting
     )
 
     class InvalidDocument : IllegalArgumentException("Invalid or unsupported CXF document")
@@ -130,6 +131,8 @@ object CxfCredentialCodec {
         }
 
         var visited = 0
+        var skippedRecords = 0
+        var partialRecords = 0
         var remainingBlobBytes = MAX_DOCUMENT_CHARS.toLong()
 
         for (accountElement in accounts) {
@@ -141,10 +144,13 @@ object CxfCredentialCodec {
             val accountItems = account["items"] as? JsonArray ?: throw InvalidDocument()
             for (element in accountItems) {
                 if (++visited > MAX_ITEMS) throw InvalidDocument()
+                val beforeCount = vaultItems.size
+                val beforeSkipped = skipped.values.sum()
                 val source = element as? JsonObject
                 val credentials = source?.get("credentials") as? JsonArray
                 if (source == null || credentials == null || !source.hasEntityId() || source.textOrNull("title") == null) {
                     skip(SkipReason.INVALID_CREDENTIAL)
+                    skippedRecords++
                     continue
                 }
 
@@ -180,23 +186,22 @@ object CxfCredentialCodec {
                                 ?.replace(Regex("[\\s\\-]"), "")
                                 ?.uppercase(Locale.ROOT)
                                 ?.trimEnd('=')
-                            if (secret.isNullOrBlank()) {
+                            if (secret.isNullOrBlank() || !takagi.ru.rosettapass.codec.keepass.KeePassTotpCodec.isValidSecret(secret)) {
                                 skip(SkipReason.UNSUPPORTED_TOTP)
                             } else {
-                                val rawAlgo = credential.textOrNull("algorithm").orEmpty().uppercase(Locale.ROOT)
-                                val algo = when {
-                                    rawAlgo.contains("512") -> "SHA512"
-                                    rawAlgo.contains("256") -> "SHA256"
-                                    else -> "SHA1"
+                                val algo = credential.textOrNull("algorithm")?.uppercase(Locale.ROOT)?.replace("-", "") ?: "SHA1"
+                                val period = if ("period" in credential) credential.unsignedNumber("period") else 30L
+                                val digits = if ("digits" in credential) credential.unsignedNumber("digits") else 6L
+                                if (algo !in setOf("SHA1", "SHA256", "SHA512") || period == null || period !in 1..Int.MAX_VALUE.toLong() || digits == null || digits !in 4..10) {
+                                    skip(SkipReason.UNSUPPORTED_TOTP)
+                                    continue
                                 }
-                                val period = credential.unsignedNumber("period")?.toInt()?.takeIf { it > 0 } ?: 30
-                                val digits = credential.unsignedNumber("digits")?.toInt()?.takeIf { it in 4..10 } ?: 6
                                 totps += OtpCredential(
                                     secret = secret,
                                     issuer = credential.textOrNull("issuer").orEmpty(),
                                     accountName = credential.textOrNull("username").orEmpty(),
-                                    period = period,
-                                    digits = digits,
+                                    period = period.toInt(),
+                                    digits = digits.toInt(),
                                     algorithm = algo,
                                     otpType = OtpType.TOTP
                                 )
@@ -371,9 +376,11 @@ object CxfCredentialCodec {
                         modifiedAt = modifiedAt
                     )
                 }
+                if (vaultItems.size == beforeCount) skippedRecords++
+                else if (skipped.values.sum() != beforeSkipped) partialRecords++
             }
         }
-        return DecodedResult(exporterName, vaultItems, skipped)
+        return DecodedResult(exporterName, vaultItems, skipped, SourceAccounting(visited, vaultItems.size, skippedRecords, partialRecords))
     }
 
     fun encode(

@@ -1,6 +1,7 @@
 package takagi.ru.rosettapass.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -111,8 +113,10 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
 @Composable
 fun ImportMergeReview(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, onChoose: (Int, MergeChoice) -> Unit,
     onConfirm: () -> Unit, onDismiss: () -> Unit,
-    onChooseAll: (MergeChoice) -> Unit = { choice -> plan.conflicts.forEach { onChoose(it.incomingIndex, choice) } }) {
+    onChooseAll: (MergeChoice) -> Unit = { choice -> plan.conflicts.forEach { onChoose(it.incomingIndex, choice) } },
+    fields: Map<Int, Set<String>> = emptyMap(), onField: (Int, String) -> Unit = { _, _ -> }) {
     val zh = LocalConfiguration.current.locales[0].language.startsWith("zh")
+    var unresolved by rememberSaveable { mutableStateOf(false) }
     ReviewPage(if (zh) "重复与冲突" else "Duplicates and conflicts", onDismiss, footer = {
         Button(onClick = onConfirm, enabled = plan.conflicts.all { it.incomingIndex in choices },
             modifier = Modifier.fillMaxWidth().testTag("merge_confirm")) {
@@ -123,6 +127,7 @@ fun ImportMergeReview(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, onC
             contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text(plan.bundle.sourceLabel, style = MaterialTheme.typography.titleMedium)
+                FilterChip(unresolved, { unresolved = !unresolved }, label = { Text(if(zh) "仅看未处理" else "Unresolved only") })
                 Text(if (zh) "发现 ${plan.conflicts.size} 条重复或疑似相同账号。确认前暂存数据不会改变，返回取消本次导入。替换会采用新记录的全部字段。"
                     else "Found ${plan.conflicts.size} duplicate or matching records. Nothing changes until confirmation. Back cancels this import. Replace uses all fields from the incoming record.")
                 Row {
@@ -134,7 +139,7 @@ fun ImportMergeReview(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, onC
                     }
                 }
             }
-            items(plan.conflicts, key = { it.incomingIndex }) { conflict ->
+            items(plan.conflicts.filter { !unresolved || it.incomingIndex !in choices }, key = { it.incomingIndex }) { conflict ->
                 var details by rememberSaveable(conflict.incomingIndex) { mutableStateOf(false) }
                 Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,14 +153,24 @@ fun ImportMergeReview(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, onC
                             MergeChoice.entries.forEach { choice ->
                                 FilterChip(selected = choices[conflict.incomingIndex] == choice,
                                     onClick = { onChoose(conflict.incomingIndex, choice) },
-                                    enabled = choice != MergeChoice.REPLACE || conflict.canReplace,
+                                    enabled = choice !in setOf(MergeChoice.REPLACE, MergeChoice.MERGE) || conflict.canReplace,
                                     modifier = Modifier.testTag("merge_${conflict.incomingIndex}_${choice.name}"),
                                     label = { Text(when (choice) {
                                         MergeChoice.SKIP -> if (zh) "跳过新记录" else "Skip incoming"
                                         MergeChoice.KEEP_BOTH -> if (zh) "保留两条" else "Keep both"
                                         MergeChoice.REPLACE -> if (zh) "用新记录替换" else "Replace existing"
+                                        MergeChoice.MERGE -> if (zh) "选择字段合并" else "Merge fields"
                                     }) })
                             }
+                        }
+                        if(choices[conflict.incomingIndex] == MergeChoice.MERGE) {
+                            Text(if(zh) "勾选采用新值的字段；未勾选保持原值。" else "Select fields to take from incoming; unchecked fields keep the original value.")
+                            conflict.changedFields.forEach { key -> Row(Modifier.fillMaxWidth().toggleable(
+                                value = key in fields[conflict.incomingIndex].orEmpty(), role = Role.Checkbox,
+                                onValueChange = { onField(conflict.incomingIndex, key) })) {
+                                Checkbox(key in fields[conflict.incomingIndex].orEmpty(), null)
+                                Text(ConversionAudit.fieldName(key, zh))
+                            } }
                         }
                         TextButton(onClick = { details = !details }) { Text(if (zh) "查看新旧记录" else "Compare records") }
                         if (details) {

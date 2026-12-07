@@ -5,7 +5,7 @@ import java.net.URI
 import java.util.Locale
 import java.util.UUID
 
-enum class MergeChoice { SKIP, KEEP_BOTH, REPLACE }
+enum class MergeChoice { SKIP, KEEP_BOTH, REPLACE, MERGE }
 
 class ImportConflict(val incomingIndex: Int, val existing: List<VaultItem>, val incoming: VaultItem,
     val identical: Boolean, val changedFields: List<String>) {
@@ -33,7 +33,7 @@ object ImportMerge {
         return ImportMergePlan(existing.toList(), bundle, conflicts, replaceAll)
     }
 
-    fun resolve(plan: ImportMergePlan, choices: Map<Int, MergeChoice>): List<VaultItem> {
+    fun resolve(plan: ImportMergePlan, choices: Map<Int, MergeChoice>, fields: Map<Int, Set<String>> = emptyMap()): List<VaultItem> {
         require(plan.conflicts.all { it.incomingIndex in choices }) { "请处理所有重复或冲突记录 / Resolve every conflict" }
         val conflicts = plan.conflicts.associateBy { it.incomingIndex }
         val result = (if (plan.replaceAll) emptyList() else plan.baseline).toMutableList()
@@ -52,15 +52,19 @@ object ImportMerge {
             when (choice) {
                 MergeChoice.SKIP -> Unit
                 MergeChoice.KEEP_BOTH -> add(incoming)
-                MergeChoice.REPLACE -> {
+                MergeChoice.REPLACE, MergeChoice.MERGE -> {
                     require(conflict?.canReplace == true) { "存在多个匹配项，请保留两条或跳过 / Ambiguous match" }
                     val matches = lookup.find(incoming)
                     require(matches.size <= 1) { "匹配项已变化，请重新检查 / Match changed" }
-                    if (matches.isEmpty()) add(incoming)
+                    if (matches.isEmpty()) {
+                        require(choice != MergeChoice.MERGE) { "The record to merge was skipped; keep both or skip this record" }
+                        add(incoming)
+                    }
                     else {
                         val position = matches.single()
                         lookup.remove(position, result[position])
-                        result[position] = incoming.copy(id = result[position].id)
+                        result[position] = if(choice == MergeChoice.MERGE) mergeFields(result[position], incoming, fields[index].orEmpty())
+                            else incoming.copy(id = result[position].id)
                         lookup.add(position, result[position])
                     }
                 }
@@ -69,11 +73,36 @@ object ImportMerge {
         return result
     }
 
+    private fun mergeFields(old: VaultItem, new: VaultItem, fields: Set<String>): VaultItem {
+        require(fields.all { it in differences(old, new) }) { "Merge fields changed; review again" }
+        return old.copy(
+            title = if("title" in fields) new.title else old.title,
+            username = if("username" in fields) new.username else old.username,
+            password = if("password" in fields) new.password else old.password,
+            urls = if("urls" in fields) new.urls else old.urls,
+            notes = if("notes" in fields) new.notes else old.notes,
+            folder = if("folder" in fields) new.folder else old.folder,
+            favorite = if("favorite" in fields) new.favorite else old.favorite,
+            totp = if("otp" in fields) new.totp else old.totp,
+            passkey = if("passkey" in fields) new.passkey else old.passkey,
+            card = if("card" in fields) new.card else old.card,
+            structuredFields = if("structured" in fields) new.structuredFields else old.structuredFields,
+            tags = if("tags" in fields) new.tags else old.tags,
+            attachments = if("attachments" in fields) new.attachments else old.attachments,
+            history = if("history" in fields) new.history else old.history,
+            customFields = if("custom" in fields) new.customFields else old.customFields,
+            androidApps = if("apps" in fields) new.androidApps else old.androidApps,
+            monicaSource = if("metadata" in fields) new.monicaSource else old.monicaSource,
+            modifiedAt = if(fields.isEmpty()) old.modifiedAt else System.currentTimeMillis())
+    }
+
     fun unique(item: VaultItem, existing: List<VaultItem>): VaultItem =
         if (existing.none { it.id == item.id }) item else item.copy(id = UUID.randomUUID().toString())
 
     fun differences(a: VaultItem, b: VaultItem): List<String> = buildList {
         fun field(key: String, before: Any?, after: Any?) { if (before != after) add(key) }
+        field("structured", a.structuredFields, b.structuredFields); field("tags", a.tags, b.tags)
+        field("attachments", a.attachments, b.attachments); field("history", a.history, b.history)
         field("type", a.type, b.type); field("title", a.title, b.title)
         field("username", a.username, b.username); field("password", a.password, b.password)
         field("urls", a.urls, b.urls); field("notes", a.notes, b.notes)
@@ -96,7 +125,7 @@ object ImportMerge {
             ItemType.PASSKEY -> a.passkey != null && b.passkey != null &&
                 a.passkey.rpId == b.passkey.rpId && a.passkey.credentialId == b.passkey.credentialId
             ItemType.CARD -> !a.card?.number.isNullOrEmpty() && a.card.number == b.card?.number
-            ItemType.NOTE -> false // Equal titles alone are never identity.
+            else -> false // Equal titles alone are never identity.
         }
     }
 
@@ -122,7 +151,7 @@ object ImportMerge {
             }
             ItemType.PASSKEY -> item.passkey?.let { add("pk:${it.rpId}:${it.credentialId}") }
             ItemType.CARD -> item.card?.number?.takeIf { it.isNotEmpty() }?.let { add("card:${it.hashCode()}") }
-            ItemType.NOTE -> Unit
+            else -> Unit
         }
     }
 

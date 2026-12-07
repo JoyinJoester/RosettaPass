@@ -33,8 +33,10 @@ fun UnlockFileDialog(
 ) {
     var password by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
+    val session = androidx.activity.compose.LocalActivity.current as? takagi.ru.rosettapass.SessionActivity
     var keyFileUri by remember { mutableStateOf<Uri?>(null) }
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        session?.externalPickerActive = false
         if (uri != null) keyFileUri = uri
     }
 
@@ -91,7 +93,7 @@ fun UnlockFileDialog(
                             }
                             if (keyFileUri == null) {
                                 TextButton(
-                                    onClick = { keyPicker.launch(arrayOf("*/*")) },
+                                    onClick = { session?.externalPickerActive = true; keyPicker.launch(arrayOf("*/*")) },
                                     enabled = !isBusy
                                 ) {
                                     Text(stringResource(R.string.kdbx_keyfile_pick))

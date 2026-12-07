@@ -18,7 +18,8 @@ class ShareExportCache(cacheDir: File, private val now: () -> Long = System::cur
         directory.listFiles()?.filter { it.isFile && expired(it) }?.forEach { it.delete() }
     }
 
-    fun create(suggestedName: String, bytes: ByteArray): File = synchronized(lock) {
+    fun create(suggestedName: String, bytes: ByteArray, lifetimeMillis: Long = TTL_MILLIS): File = synchronized(lock) {
+        require(lifetimeMillis in 1..TTL_MILLIS)
         require(suggestedName == File(suggestedName).name && '/' !in suggestedName && '\\' !in suggestedName && suggestedName !in setOf("", ".", ".."))
         prune()
         val existing = directory.listFiles().orEmpty()
@@ -26,7 +27,7 @@ class ShareExportCache(cacheDir: File, private val now: () -> Long = System::cur
             "分享缓存已满，请保存文件或清空暂存后重试 / Share cache full; save to a file or clear staged data"
         }
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create share directory" }
-        val file = File(directory, "${UUID.randomUUID()}-$suggestedName")
+        val file = File(directory, "${now() + lifetimeMillis}_${UUID.randomUUID()}-$suggestedName")
         try {
             file.outputStream().use { it.write(bytes) }
             check(file.setLastModified(now())) { "Cannot set share expiry" }
@@ -44,6 +45,7 @@ class ShareExportCache(cacheDir: File, private val now: () -> Long = System::cur
 
     private fun expired(file: File): Boolean {
         val age = now() - file.lastModified()
-        return age < 0 || age >= TTL_MILLIS
+        val deadline = file.name.substringBefore('_').toLongOrNull()
+        return age < 0 || age >= TTL_MILLIS || (deadline != null && now() >= deadline)
     }
 }

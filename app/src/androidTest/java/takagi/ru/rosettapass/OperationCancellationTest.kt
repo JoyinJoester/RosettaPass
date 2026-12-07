@@ -32,6 +32,10 @@ class OperationCancellationTest {
                 StagingRepository.replaceWith(VaultBundle("synthetic", FormatId.TWO_FAS_JSON, listOf(otp)))
                 vm.setTargetFormat(FormatId.TWO_FAS_ENCRYPTED)
                 vm.beginFileExport(false)
+            }
+            awaitIdle(vm)
+            instrumentation.runOnMainSync {
+                vm.confirmExportReview()
                 vm.confirmEncryptedExport(password)
                 assertTrue(vm.ui.value.isBusy)
                 // Keep Main occupied until cancellation, covering dispatch-return races too.
@@ -42,6 +46,10 @@ class OperationCancellationTest {
             assertEquals(listOf(otp), vm.staging.value.items)
             instrumentation.runOnMainSync {
                 vm.beginFileExport(false)
+            }
+            awaitIdle(vm)
+            instrumentation.runOnMainSync {
+                vm.confirmExportReview()
                 vm.confirmEncryptedExport(password)
             }
             awaitIdle(vm)

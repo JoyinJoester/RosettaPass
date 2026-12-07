@@ -71,7 +71,9 @@ class ExpandedFormatsTest {
         val bytes = zip("Proton Pass/data.json" to source)
         assertEquals(format("PROTON_PASS_JSON"), FormatRegistry.detectFormat(bytes, "backup.zip"))
         val result = FormatRegistry.importBytes(bytes, "backup.zip")
-        val item = result.items.single()
+        assertEquals(2, result.items.size)
+        assertEquals("Synthetic", result.items.single { it.type == ItemType.IDENTITY }.structuredFields["fullName"])
+        val item = result.items.single { it.type == ItemType.LOGIN }
         assertEquals(" pass ", item.password); assertEquals(" user ", item.username)
         assertEquals("Work", item.folder); assertEquals(2, item.urls.size)
         assertEquals(1700000000000L, item.createdAt); assertTrue(item.favorite)

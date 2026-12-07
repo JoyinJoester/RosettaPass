@@ -46,10 +46,12 @@ object BrowserCsvAdapter {
         val items = mutableListOf<VaultItem>()
         var skippedInternal = 0
         var row = 1
+        var records = 0
         while (true) {
             val record = CsvRecords.read(reader) ?: break
             row++
             if (record.isBlank()) continue
+            records++
             val values = CsvRecords.fields(record, delimiter)
             require(values.size == headers.size) { "CSV 第 $row 行列数与表头不一致 / CSV row $row has a different column count" }
             if (values.all(String::isEmpty)) continue
@@ -73,7 +75,7 @@ object BrowserCsvAdapter {
                 customFields = fields, createdAt = created, modifiedAt = modified)
         }
         val warnings = if (skippedInternal > 0) listOf("已跳过 $skippedInternal 条 Firefox 内部同步记录 / Skipped $skippedInternal internal Firefox sync record(s)") else emptyList()
-        return VaultBundle(label, format, items, warnings)
+        return VaultBundle(label, format, items, warnings, SourceAccounting(records, items.size, records - items.size))
     }
 
     fun exportCsv(items: List<VaultItem>, format: FormatId): Pair<ByteArray, List<String>> {
@@ -88,7 +90,7 @@ object BrowserCsvAdapter {
             fun meta(name: String) = item.customFields.firstOrNull { it.name.equals("Browser:$name", true) }?.value
             val values = when (format) {
                 FormatId.FIREFOX_CSV -> listOf(item.urls.firstOrNull().orEmpty(), item.username, item.password,
-                    meta("httpRealm").orEmpty(), meta("formActionOrigin").orEmpty(), meta("guid") ?: "{${UUID.randomUUID()}}",
+                    meta("httpRealm").orEmpty(), meta("formActionOrigin").orEmpty(), meta("guid") ?: "{${UUID.nameUUIDFromBytes(item.id.toByteArray(Charsets.UTF_8))}}",
                     meta("timeCreated") ?: item.createdAt.toString(), meta("timeLastUsed") ?: item.modifiedAt.toString(),
                     meta("timePasswordChanged") ?: item.modifiedAt.toString())
                 FormatId.SAFARI_CSV -> listOf(item.title, item.urls.firstOrNull().orEmpty(), item.username, item.password,

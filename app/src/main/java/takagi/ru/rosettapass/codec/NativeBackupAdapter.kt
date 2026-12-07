@@ -39,6 +39,7 @@ object NativeBackupAdapter {
         }
         val items = mutableListOf<VaultItem>()
         val warnings = mutableListOf<String>()
+        val accounting = mutableListOf<SourceAccounting>()
         var dataFiles = 0
         var ignored = 0
         MonicaArchive.read(bytes) { name, data ->
@@ -54,11 +55,13 @@ object NativeBackupAdapter {
                 }
                 else -> { ignored++; null }
             }
-            if (bundle != null) { items += bundle.items; warnings += bundle.warnings }
+            if (bundle != null) { items += bundle.items; warnings += bundle.warnings; accounting += bundle.accounting }
         }
         require(dataFiles > 0) { "No supported data files in archive" }
         if (ignored > 0) warnings += "Archive: $ignored unsupported file(s), categories or attachments were not converted"
-        return VaultBundle(label, format, items, warnings.distinct())
+        return VaultBundle(label, format, items, warnings.distinct(), SourceAccounting(
+            accounting.sumOf { it.total }, items.size, accounting.sumOf { it.skipped }, accounting.sumOf { it.downgraded },
+            accounting.sumOf { it.attachments }, accounting.sumOf { it.history }, ignored == 0 && accounting.all { it.complete }))
     }
 
     private fun importProton(bytes: ByteArray, label: String): VaultBundle {
@@ -74,6 +77,7 @@ object NativeBackupAdapter {
             val vault = vaultValue as? JsonObject ?: throw IllegalArgumentException("Invalid Proton vault")
             val rows = vault["items"] as? JsonArray ?: throw IllegalArgumentException("Missing Proton items")
             for (value in rows) {
+                ConversionWork.checkpoint()
                 row++
                 try {
                     val source = value.jsonObject
@@ -82,6 +86,7 @@ object NativeBackupAdapter {
                     val data = source["data"]!!.jsonObject
                     val kind = when (data.text("type")) {
                         "login" -> ItemType.LOGIN; "note" -> ItemType.NOTE; "creditCard" -> ItemType.CARD
+                        "identity" -> ItemType.IDENTITY; "sshKey" -> ItemType.SSH_KEY; "wifi" -> ItemType.WIFI
                         else -> { warnings += "Proton record $row: unsupported item type skipped"; continue }
                     }
                     val meta = data["metadata"]!!.jsonObject
@@ -96,6 +101,18 @@ object NativeBackupAdapter {
                         }
                         fields += CustomField(field.text("fieldName"), fieldData.text(key), field.text("type") in setOf("hidden", "totp"))
                         if (key != "content") warnings += "Proton record $row: custom field retained as text"
+                    }
+                    val structured = linkedMapOf<String, String>()
+                    if(kind in setOf(ItemType.IDENTITY, ItemType.SSH_KEY, ItemType.WIFI)) {
+                        val aliases = mapOf("phoneNumber" to "phone", "streetAddress" to "address1", "zipOrPostalCode" to "postalCode",
+                            "stateOrProvince" to "state", "countryOrRegion" to "country", "socialSecurityNumber" to "ssn", "fingerprint" to "keyFingerprint")
+                        content.forEach { (key, value) ->
+                            if(value is JsonPrimitive && value !is JsonNull) structured[aliases[key] ?: key] = value.content
+                            else if(value !is JsonNull && value.toString() !in setOf("[]", "{}")) {
+                                fields += CustomField("Proton:$key", value.toString(), true)
+                                warnings += "Proton record $row: nested structured field retained as JSON text"
+                            }
+                        }
                     }
                     val username = content.text("itemUsername").ifEmpty { content.text("itemEmail") }
                     if (content.text("itemEmail").isNotEmpty() && content.text("itemEmail") != username)
@@ -115,11 +132,11 @@ object NativeBackupAdapter {
                     fun time(key: String): Long = source[key]?.jsonPrimitive?.longOrNull?.let { Math.multiplyExact(it, 1000) } ?: 0L
                     items += VaultItem(type = kind, title = meta.text("name"), notes = meta.text("note"), folder = vault.text("name"),
                         username = username, password = content.text("password"), urls = (content["urls"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
-                        favorite = source["pinned"] == JsonPrimitive(true), customFields = fields, totp = otp, card = card,
+                        favorite = source["pinned"] == JsonPrimitive(true), customFields = fields, totp = otp, card = card, structuredFields = structured,
                         createdAt = time("createTime"), modifiedAt = time("modifyTime"))
                 } catch (_: Exception) { throw IllegalArgumentException("Invalid Proton Pass record $row") }
             }
         }
-        return VaultBundle(label, FormatId.PROTON_PASS_JSON, items, warnings.distinct())
+        return VaultBundle(label, FormatId.PROTON_PASS_JSON, items, warnings.distinct(), SourceAccounting(row, items.size, row - items.size))
     }
 }

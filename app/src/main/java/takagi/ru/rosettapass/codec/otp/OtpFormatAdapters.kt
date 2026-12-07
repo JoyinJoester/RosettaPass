@@ -145,7 +145,8 @@ object OtpFormatAdapters {
                 notes = note
             )
         }
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.AEGIS_JSON, items = items, warnings = warnings)
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.AEGIS_JSON, items = items, warnings = warnings,
+            accounting = SourceAccounting(entries.size, items.size, entries.size - items.size))
     }
 
     fun exportAegis(items: List<VaultItem>): Pair<ByteArray, List<String>> {
@@ -243,10 +244,11 @@ object OtpFormatAdapters {
         }.toMap()
 
         val items = mutableListOf<VaultItem>()
-        (root["Authenticators"] as? JsonArray).orEmpty().forEach { el ->
+        val records = (root["Authenticators"] as? JsonArray).orEmpty()
+        records.forEach { el ->
             val a = el as? JsonObject ?: return@forEach
             val rawSecret = a["Secret"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-            val secret = KeePassTotpCodec.normalizeSecret(rawSecret)
+            val secret = if (a["Type"]?.jsonPrimitive?.intOrNull == 3) rawSecret else KeePassTotpCodec.normalizeSecret(rawSecret)
             if (secret.isBlank()) return@forEach
             val issuer = a["Issuer"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val username = a["Username"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -255,17 +257,21 @@ object OtpFormatAdapters {
             val counter = a["Counter"]?.jsonPrimitive?.longOrNull ?: 0L
             val pin = a["Pin"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val algo = when (a["Algorithm"]?.jsonPrimitive?.intOrNull) {
+                0, null -> "SHA1"
                 1 -> "SHA256"
                 2 -> "SHA512"
-                else -> "SHA1"
+                else -> return@forEach
             }
             val otpType = when (a["Type"]?.jsonPrimitive?.intOrNull) {
                 1 -> OtpType.HOTP
                 3 -> OtpType.MOTP
                 4 -> OtpType.STEAM
                 5 -> OtpType.YANDEX
-                else -> OtpType.TOTP
+                2 -> OtpType.TOTP
+                else -> return@forEach
             }
+            if (digits !in 1..10 || period <= 0 || counter < 0 ||
+                (otpType != OtpType.MOTP && !KeePassTotpCodec.isValidSecret(secret))) return@forEach
             items += VaultItem(
                 type = ItemType.TOTP,
                 title = issuer.ifBlank { username.ifBlank { "Authenticator" } },
@@ -278,7 +284,10 @@ object OtpFormatAdapters {
                 )
             )
         }
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.STRATUM_BACKUP, items = items)
+        val skipped = records.size - items.size
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.STRATUM_BACKUP, items = items,
+            warnings = if (skipped == 0) emptyList() else listOf("Stratum: $skipped invalid or unsupported OTP record(s) skipped"),
+            accounting = SourceAccounting(records.size, items.size, skipped))
     }
 
     fun importSteamMaFile(text: String, sourceLabel: String): VaultBundle {
@@ -307,7 +316,7 @@ object OtpFormatAdapters {
                 otpType = OtpType.STEAM
             )
         )
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.STEAM_MAFILE, items = listOf(item))
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = FormatId.STEAM_MAFILE, items = listOf(item), accounting = SourceAccounting(1, 1))
     }
 
     fun importOtpUriText(text: String, sourceLabel: String, format: FormatId = FormatId.OTP_URI_TXT): VaultBundle {
@@ -317,7 +326,8 @@ object OtpFormatAdapters {
             return OtpQrCollection().add(links).bundle(sourceLabel).copy(sourceFormat = format)
         }
         val uriRegex = Regex("(otpauth|motp)://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
-        val items = uriRegex.findAll(text.removePrefix("\uFEFF")).mapNotNull { match ->
+        val matches = uriRegex.findAll(text.removePrefix("\uFEFF")).toList()
+        val items = matches.mapNotNull { match ->
             val otp = KeePassTotpCodec.parseOtpAuthUri(match.value) ?: return@mapNotNull null
             VaultItem(
                 type = ItemType.TOTP,
@@ -326,7 +336,10 @@ object OtpFormatAdapters {
                 totp = otp
             )
         }.toList()
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = format, items = items)
+        val skipped = matches.size - items.size
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = format, items = items,
+            warnings = if(skipped == 0) emptyList() else listOf("OTP text: $skipped invalid URI(s) skipped"),
+            accounting = SourceAccounting(matches.size, items.size, skipped))
     }
 
     fun exportOtpUriText(items: List<VaultItem>): Pair<ByteArray, List<String>> {

@@ -3,6 +3,8 @@
 Android 离线密码与验证器数据转换工具。导入文件后预览、筛选或追加条目，再导出到目标格式。
 支持 Android 8.0（API 26）及以上版本。
 
+当前工作台版本：1.3.0。完整实施边界和验收见 [实施记录](docs/implementation-status.md)。
+
 ## 功能
 
 - Monica 原生 ZIP、加密 ZIP、JSON / CSV 备份兼容；暂不支持 MDBX。
@@ -11,7 +13,12 @@ Android 离线密码与验证器数据转换工具。导入文件后预览、筛
 - 浏览器密码 CSV：Via、Chrome、Edge、Brave、Opera、Vivaldi、Firefox、Safari / Apple 密码。
 - TOTP / HOTP 二维码及 Google 验证器迁移二维码，支持相机、图片、粘贴和分享入口，以及多账号、分片导入。
 - Monica 的配色、调色、日间 / 夜间模式和应用内 DPI 设置。
-- 逐项字段转换检查、重复与冲突确认，以及导出文件回读校验。
+- 迁移向导、多文件队列、自定义 CSV 列映射与无凭证模板。
+- 编辑、标签与批量整理、撤销、字段冲突合并、匿名迁移报告。
+- 实际输出整批字段/数量核对；保存到下载目录时再次回读落盘字节。
+- 身份、SSH、Wi-Fi、许可证等结构化模型；KeePass 附件/历史/标签，1PUX 附件与文档引用，部分原生备份资料保留。
+- 标准 OTP 二维码分页导出与本机验证码核验。
+- 后台锁定、返回超时清空、默认目标和应用语言设置。
 - 导入、解密和转换的阶段/耗时提示与取消；连续分享保留独立文件，最多保留 1 小时，清空暂存立即移除。
 - Android Credential Exchange（CXF）入口，实际可用性取决于系统和接收应用。
 
@@ -38,7 +45,8 @@ Windows PowerShell 使用 `./gradlew.bat`。产物位于：
 ## 验证
 
 ```sh
-./gradlew :app:testDebugUnitTest :kotpass:test :app:lintDebug
+./gradlew :app:testDebugUnitTest :kotpass:test :app:lintRelease
+python tools/verify-attachment-export.py
 ```
 
 设备测试源代码位于 `app/src/androidTest`。独立 release 流程测试见
@@ -47,7 +55,8 @@ Windows PowerShell 使用 `./gradlew.bat`。产物位于：
 
 功能与验证记录：
 
-- [产品审查、剩余 15 个工作包与 MuMu 验收](docs/product-audit-2026-12-07.md)
+- [1.3.0 实施进度与验收边界](docs/implementation-status.md)
+- [历史产品审查、15 个工作包与 MuMu 验收](docs/product-audit-2026-12-07.md)
 - [全部格式的支持方向、互通证据与限制](docs/format-coverage.md)
 - [取消、分享有效期与大库验证](docs/operation-lifecycle.md)
 - [浏览器密码格式](docs/browser-passwords.md)

@@ -70,10 +70,12 @@ object CsvFormatAdapter {
         require(headerFields.filter(String::isNotEmpty).distinct().size == headerFields.count(String::isNotEmpty)) { "CSV contains duplicate column names" }
         val items = mutableListOf<VaultItem>()
         val warnings = mutableListOf<String>()
+        var records = 0
 
         while (true) {
             val record = CsvRecords.read(reader) ?: break
             if (record.isBlank()) continue
+            records++
             val cols = CsvRecords.fields(record)
             // The Android Authenticator exporter appends issuer/period/digits without naming them.
             val nativeAuthenticatorExtras = format == FormatId.BITWARDEN_AUTH_CSV &&
@@ -228,7 +230,8 @@ object CsvFormatAdapter {
             }
         }
 
-        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = format, items = items, warnings = warnings)
+        return VaultBundle(sourceLabel = sourceLabel, sourceFormat = format, items = items, warnings = warnings,
+            accounting = SourceAccounting(records, items.size, records - items.size))
     }
 
     fun exportCsv(items: List<VaultItem>, targetFormat: FormatId): Pair<ByteArray, List<String>> {
@@ -260,7 +263,7 @@ object CsvFormatAdapter {
                         }
                         ItemType.TOTP -> skippedTotps++
                         ItemType.NOTE -> skippedNotes++
-                        ItemType.CARD -> skippedCards++
+                        ItemType.CARD, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> skippedCards++
                         ItemType.PASSKEY -> Unit
                     }
                 }
@@ -304,7 +307,7 @@ object CsvFormatAdapter {
                                 )
                             )
                         }
-                        ItemType.CARD -> skippedCards++
+                        ItemType.CARD, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> skippedCards++
                         ItemType.PASSKEY -> Unit
                     }
                 }
@@ -329,7 +332,7 @@ object CsvFormatAdapter {
                                 )
                             )
                         }
-                        ItemType.CARD -> skippedCards++
+                        ItemType.CARD, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> skippedCards++
                         ItemType.PASSKEY -> Unit
                     }
                 }
@@ -353,7 +356,7 @@ object CsvFormatAdapter {
                                 )
                             )
                         }
-                        ItemType.CARD -> skippedCards++
+                        ItemType.CARD, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> skippedCards++
                         ItemType.PASSKEY -> Unit
                     }
                 }
@@ -377,7 +380,7 @@ object CsvFormatAdapter {
                                 )
                             )
                         }
-                        ItemType.CARD -> skippedCards++
+                        ItemType.CARD, ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE -> skippedCards++
                         ItemType.PASSKEY -> Unit
                     }
                 }

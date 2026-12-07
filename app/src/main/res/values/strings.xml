@@ -188,4 +188,9 @@
     <string name="tech_purple_scheme">Tech Purple</string>
     <string name="tertiary_color">Tertiary</string>
     <string name="water_lilies_scheme">Water Lilies</string>
+    <string name="type_identity">Identity</string>
+    <string name="type_address">Address</string>
+    <string name="type_ssh">SSH key</string>
+    <string name="type_wifi">Wi-Fi</string>
+    <string name="type_license">Software license</string>
 </resources>

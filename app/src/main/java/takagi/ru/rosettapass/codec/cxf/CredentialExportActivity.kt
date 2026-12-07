@@ -11,6 +11,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import takagi.ru.rosettapass.state.ConverterViewModel
+import takagi.ru.rosettapass.ui.components.ImportMergeReview
+import takagi.ru.rosettapass.ui.components.OperationProgressDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -56,14 +62,16 @@ import takagi.ru.rosettapass.ui.theme.RosettaPassTheme
  * Triggered when another password manager requests credentials from RosettaPass via CXF.
  * Supports delivering already-staged RAM items OR loading a local file on the spot!
  */
-class CredentialExportActivity : FragmentActivity() {
+class CredentialExportActivity : takagi.ru.rosettapass.SessionActivity() {
     private var incomingRequest: ProviderImportCredentialsRequest? = null
     private var busy by mutableStateOf(false)
     private var errorText by mutableStateOf<String?>(null)
-    private var pendingUnlockBytes by mutableStateOf<ByteArray?>(null)
-    private var pendingUnlockName by mutableStateOf("")
-    private var pendingUnlockFormat by mutableStateOf(FormatId.KEEPASS_KDBX)
-    private var unlockError by mutableStateOf<String?>(null)
+    private val viewModel: ConverterViewModel by viewModels()
+    override val handingOff: Boolean get() = viewModel.externalHandoff
+    override fun clearSession(): Boolean {
+        if(busy || viewModel.ui.value.isBusy) return false
+        return viewModel.wipeAll(this, "Session cleared")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,7 +91,7 @@ class CredentialExportActivity : FragmentActivity() {
             incomingRequest = incoming
             setContent {
                 RosettaPassTheme {
-                    ExportConfirmationScreen(receiverLabel, incoming.callingAppInfo.packageName)
+                    GuardSession { ExportConfirmationScreen(receiverLabel, incoming.callingAppInfo.packageName) }
                 }
             }
         }
@@ -93,6 +101,8 @@ class CredentialExportActivity : FragmentActivity() {
     @Composable
     private fun ExportConfirmationScreen(receiverLabel: String, packageName: String) {
         BackHandler { cancel() }
+        val ui by viewModel.ui.collectAsState()
+        val busy = busy || ui.isBusy
         val staging by StagingRepository.state.collectAsState()
         val selected = staging.selectedItems
         val loginCount = selected.count { it.type == ItemType.LOGIN }
@@ -100,7 +110,8 @@ class CredentialExportActivity : FragmentActivity() {
         val totpCount = selected.count { it.totp != null }
 
         val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) loadFileOnTheFly(uri)
+            viewModel.externalHandoff = false
+            if (uri != null) viewModel.handlePickedFile(this, uri, appendMode = true)
         }
 
         Scaffold(
@@ -207,7 +218,7 @@ class CredentialExportActivity : FragmentActivity() {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             FilledTonalButton(
-                                onClick = { filePicker.launch(arrayOf("*/*")) },
+                                onClick = { viewModel.externalHandoff = true; filePicker.launch(arrayOf("*/*")) },
                                 enabled = !busy,
                                 shape = RoundedCornerShape(14.dp)
                             ) {
@@ -236,7 +247,7 @@ class CredentialExportActivity : FragmentActivity() {
                                     text = stringResource(R.string.selected_summary, selected.size, staging.items.size),
                                     style = MaterialTheme.typography.titleSmall
                                 )
-                                TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                                TextButton(onClick = { viewModel.externalHandoff = true; filePicker.launch(arrayOf("*/*")) }, enabled = !busy) {
                                     Text(stringResource(R.string.exchange_export_load_file))
                                 }
                             }
@@ -265,23 +276,20 @@ class CredentialExportActivity : FragmentActivity() {
             }
         }
 
-        val unlockBytes = pendingUnlockBytes
-        if (unlockBytes != null) {
-            UnlockFileDialog(
-                fileName = pendingUnlockName,
-                format = pendingUnlockFormat,
-                errorMessage = unlockError,
-                isBusy = busy,
-                onDismiss = {
-                    unlockBytes.fill(0)
-                    pendingUnlockBytes = null
-                    unlockError = null
-                },
-                onUnlock = { password, keyFileUri ->
-                    unlockAndStage(unlockBytes, pendingUnlockName, pendingUnlockFormat, password, keyFileUri)
-                }
-            )
+        ui.pendingUnlock?.let { pending ->
+            UnlockFileDialog(pending.fileName, pending.detectedFormat, ui.unlockError, ui.isBusy,
+                viewModel::dismissUnlockDialog,
+                { password, uri -> viewModel.unlockAndImportPendingFile(this, password, uri) })
         }
+        ui.pendingMerge?.let { plan ->
+            ImportMergeReview(plan, ui.mergeChoices, viewModel::chooseMerge,
+                { viewModel.confirmMerge(this) }, viewModel::cancelMerge, viewModel::chooseAllMerges, ui.mergeFields, viewModel::chooseMergeField)
+        }
+        ui.snackbarMessage?.let { message ->
+            AlertDialog(onDismissRequest = viewModel::consumeSnackbar, text = { Text(message) },
+                confirmButton = { TextButton(onClick = viewModel::consumeSnackbar) { Text("OK") } })
+        }
+        OperationProgressDialog(ui, viewModel::cancelOperation)
     }
 
     @Composable
@@ -298,71 +306,6 @@ class CredentialExportActivity : FragmentActivity() {
         }
     }
 
-    private fun loadFileOnTheFly(uri: Uri) {
-        busy = true
-        errorText = null
-        lifecycleScope.launch {
-            try {
-                val (name, bytes) = withContext(Dispatchers.IO) {
-                    val displayName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { c ->
-                            if (c.moveToFirst()) c.getString(0) else null
-                        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "vault"
-                    val data = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalStateException("Unable to read file")
-                    displayName to data
-                }
-                val detected = FormatRegistry.detectFormat(bytes, name)
-                if (FormatRegistry.requiresPasswordToImport(bytes, detected)) {
-                    pendingUnlockBytes = bytes
-                    pendingUnlockName = name
-                    pendingUnlockFormat = detected
-                    busy = false
-                } else {
-                    val bundle = withContext(Dispatchers.IO) { FormatRegistry.importBytes(bytes, name, detected) }
-                    bytes.fill(0)
-                    StagingRepository.replaceWith(bundle)
-                    busy = false
-                }
-            } catch (error: Exception) {
-                errorText = error.message ?: "Failed to load file"
-                busy = false
-            }
-        }
-    }
-
-    private fun unlockAndStage(
-        bytes: ByteArray,
-        name: String,
-        format: FormatId,
-        password: String,
-        keyFileUri: Uri?
-    ) {
-        busy = true
-        unlockError = null
-        lifecycleScope.launch {
-            try {
-                val keyBytes = keyFileUri?.let { uri ->
-                    withContext(Dispatchers.IO) { contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                }
-                val bundle = try {
-                    withContext(Dispatchers.IO) {
-                        FormatRegistry.importBytes(bytes, name, format, password.ifEmpty { null }, keyBytes)
-                    }
-                } finally {
-                    keyBytes?.fill(0)
-                }
-                bytes.fill(0)
-                pendingUnlockBytes = null
-                StagingRepository.replaceWith(bundle)
-                busy = false
-            } catch (error: Exception) {
-                unlockError = error.message ?: "Wrong password"
-                busy = false
-            }
-        }
-    }
-
     private fun deliverStagedItems() {
         val req = incomingRequest ?: return
         val items = StagingRepository.state.value.selectedItems
@@ -370,6 +313,7 @@ class CredentialExportActivity : FragmentActivity() {
         busy = true
         errorText = null
         lifecycleScope.launch {
+            StagingRepository.activeTransfers++
             try {
                 val requested = buildSet {
                     if (CredentialTypes.CREDENTIAL_TYPE_BASIC_AUTH in req.request.credentialTypes) add("basic-auth")
@@ -378,7 +322,15 @@ class CredentialExportActivity : FragmentActivity() {
                     add("note")
                 }
                 val payload = withContext(Dispatchers.IO) {
-                    CxfCredentialCodec.encode(items, accountName = "RosettaPass", requestedTypes = requested)
+                    val payload = CxfCredentialCodec.encode(items, accountName = "RosettaPass", requestedTypes = requested)
+                    val decoded = CxfCredentialCodec.decode(payload)
+                    val expected = items.flatMap { item ->
+                        coroutineContext.ensureActive()
+                        CxfCredentialCodec.decode(CxfCredentialCodec.encode(listOf(item), requestedTypes = requested)).items
+                    }
+                    require(decoded.items.isNotEmpty()) { "No supported credentials for this recipient" }
+                    takagi.ru.rosettapass.codec.ConversionAudit.verifyRecords(expected, decoded.items)
+                    payload
                 }
                 val resultIntent = Intent()
                 withContext(Dispatchers.IO) {
@@ -391,9 +343,13 @@ class CredentialExportActivity : FragmentActivity() {
                 }
                 setResult(RESULT_OK, resultIntent)
                 finish()
+            } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 busy = false
                 errorText = error.message ?: getString(R.string.exchange_failed)
+            } finally {
+                StagingRepository.activeTransfers--
+                busy = false
             }
         }
     }
@@ -409,9 +365,4 @@ class CredentialExportActivity : FragmentActivity() {
         finish()
     }
 
-    override fun onDestroy() {
-        pendingUnlockBytes?.fill(0)
-        pendingUnlockBytes = null
-        super.onDestroy()
-    }
 }

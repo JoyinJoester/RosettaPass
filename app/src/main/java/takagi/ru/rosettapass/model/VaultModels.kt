@@ -10,7 +10,12 @@ enum class ItemType {
     PASSKEY,
     TOTP,
     NOTE,
-    CARD
+    CARD,
+    IDENTITY,
+    ADDRESS,
+    SSH_KEY,
+    WIFI,
+    LICENSE
 }
 
 enum class OtpType {
@@ -90,12 +95,24 @@ data class VaultItem(
     val card: CardCredential? = null,
     val notes: String = "",
     val customFields: List<CustomField> = emptyList(),
+    /** Native named fields, kept separately from user-defined fields. */
+    val structuredFields: Map<String, String> = emptyMap(),
+    val tags: List<String> = emptyList(),
+    val attachments: List<VaultAttachment> = emptyList(),
+    val history: List<VaultItem> = emptyList(),
     val androidApps: JsonArray = JsonArray(emptyList()),
     val createdAt: Long = System.currentTimeMillis(),
     val modifiedAt: Long = createdAt,
     val monicaSource: MonicaSourceRecord? = null
 ) {
     override fun toString() = "VaultItem(id=$id, type=$type, title=$title)"
+}
+
+/** Immutable content permits safe sharing with the undo snapshot. Never print file contents. */
+class VaultAttachment(val name: String, val content: okio.ByteString) {
+    override fun equals(other: Any?) = other is VaultAttachment && name == other.name && content == other.content
+    override fun hashCode() = 31 * name.hashCode() + content.hashCode()
+    override fun toString() = "VaultAttachment(bytes=${content.size}, <redacted>)"
 }
 
 /** Keeps native per-item extensions when converting back to a Monica backup. */
@@ -107,7 +124,8 @@ data class VaultBundle(
     val sourceLabel: String,
     val sourceFormat: FormatId,
     val items: List<VaultItem>,
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    val accounting: SourceAccounting = SourceAccounting(items.size, items.size, complete = false)
 ) {
     val loginCount get() = items.count { it.type == ItemType.LOGIN }
     val passkeyCount get() = items.count { it.type == ItemType.PASSKEY || it.passkey != null }
@@ -115,6 +133,10 @@ data class VaultBundle(
     val noteCount get() = items.count { it.type == ItemType.NOTE }
     val cardCount get() = items.count { it.type == ItemType.CARD }
 }
+
+data class SourceAccounting(val total: Int, val imported: Int, val skipped: Int = 0,
+    val downgraded: Int = 0, val attachments: Int = 0, val history: Int = 0,
+    val complete: Boolean = true)
 
 enum class FormatCategory {
     CXF,
@@ -185,8 +207,8 @@ enum class FormatId(
         supportsInlineTotp = true,
         supportsInlinePasskey = true,
         supportsFolders = false,
-        notesEn = "Direct app-to-app transfer via Android Credential Exchange Protocol (CXF 1.0).",
-        notesZh = "通过 Android 系统凭证交换协议 (CXF 1.0) 直接在密码管理器之间免文件传输。"
+        notesEn = "Experimental: Android CXF transfer. End-to-end transfer with another app still needs verification.",
+        notesZh = "实验性：Android CXF 系统直传，尚待真实接收应用端到端互通验证。"
     ),
     CXF_JSON(
         displayNameEn = "CXF 1.0 JSON File",
@@ -215,7 +237,7 @@ enum class FormatId(
         canImport = true,
         canExport = true,
         requiresPasswordOnExport = true,
-        supportedTypes = setOf(ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP, ItemType.NOTE, ItemType.CARD),
+        supportedTypes = ItemType.entries.toSet(),
         supportsInlineTotp = true,
         supportsInlinePasskey = true,
         supportsFolders = true,
@@ -232,7 +254,7 @@ enum class FormatId(
         canImport = true,
         canExport = true,
         requiresPasswordOnExport = true,
-        supportedTypes = setOf(ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP, ItemType.NOTE, ItemType.CARD),
+        supportedTypes = setOf(ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP, ItemType.NOTE, ItemType.CARD, ItemType.IDENTITY, ItemType.SSH_KEY),
         supportsInlineTotp = true,
         supportsInlinePasskey = true,
         supportsFolders = true,
@@ -249,7 +271,7 @@ enum class FormatId(
         canImport = true,
         canExport = true,
         requiresPasswordOnExport = false,
-        supportedTypes = setOf(ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP, ItemType.NOTE, ItemType.CARD),
+        supportedTypes = setOf(ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP, ItemType.NOTE, ItemType.CARD, ItemType.IDENTITY, ItemType.SSH_KEY),
         supportsInlineTotp = true,
         supportsInlinePasskey = true,
         supportsFolders = true,
@@ -391,7 +413,7 @@ enum class FormatId(
     PROTON_PASS_JSON(
         "Proton Pass JSON / ZIP", "Proton Pass 原生 JSON / ZIP", "Proton JSON", "json",
         "application/json", FormatCategory.STANDARD_FILE, true, false, false,
-        setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), true, false, true,
+        setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD, ItemType.IDENTITY, ItemType.SSH_KEY, ItemType.WIFI), true, false, true,
         "Imports unencrypted native JSON or ZIP. Preserves vaults, extra fields and login TOTP; reports unsupported items, attachments and Passkeys. Encrypted PGP backups are not supported.",
         "导入未加密的原生 JSON 或 ZIP，保留保管库、自定义字段、登录验证码；提示未支持类型、附件和通行密钥。暂不支持 PGP 加密备份。"
     ),
@@ -403,9 +425,9 @@ enum class FormatId(
     ),
     NORDPASS_CSV(
         "NordPass CSV", "NordPass 密码 CSV", "NordPass", "csv", "text/csv",
-        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD), false, false, true,
-        "Passwords, secure notes, cards, folders, additional URLs and text/hidden custom fields. Identity records are skipped with a warning.",
-        "密码、笔记、银行卡、文件夹、多网址及文本/隐藏自定义字段；身份记录会跳过并提示。"
+        FormatCategory.STANDARD_FILE, true, true, false, setOf(ItemType.LOGIN, ItemType.NOTE, ItemType.CARD, ItemType.IDENTITY), false, false, true,
+        "Passwords, secure notes, cards, folders, additional URLs and text/hidden custom fields. Includes identities.",
+        "密码、笔记、银行卡、文件夹、多网址及文本/隐藏自定义字段；支持身份资料。"
     ),
     DASHLANE_CSV(
         "Dashlane CSV", "Dashlane 密码 CSV", "Dashlane", "csv", "text/csv",

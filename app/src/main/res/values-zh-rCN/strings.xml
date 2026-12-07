@@ -187,4 +187,9 @@
     <string name="tech_purple_scheme">科技紫</string>
     <string name="tertiary_color">第三颜色</string>
     <string name="water_lilies_scheme">莫奈：睡莲</string>
+    <string name="type_identity">身份资料</string>
+    <string name="type_address">地址</string>
+    <string name="type_ssh">SSH 密钥</string>
+    <string name="type_wifi">Wi-Fi</string>
+    <string name="type_license">软件许可证</string>
 </resources>

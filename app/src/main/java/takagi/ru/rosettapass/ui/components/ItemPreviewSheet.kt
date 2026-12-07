@@ -34,6 +34,13 @@ fun ItemInspectorSheet(
     onDeselectAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("zh")
+    var editing by remember { mutableStateOf<VaultItem?>(null) }
+    var tagging by remember { mutableStateOf(false) }
+    var tags by remember { mutableStateOf("") }
+    var grouping by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf("") }
+    val canUndo by takagi.ru.rosettapass.state.StagingRepository.canUndo.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val filtered = remember(items, activeTypeFilter, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -47,13 +54,17 @@ fun ItemInspectorSheet(
             val queryOk = q.isEmpty() ||
                 item.title.lowercase().contains(q) ||
                 item.username.lowercase().contains(q) ||
-                item.folder.lowercase().contains(q) ||
+                item.folder.lowercase().contains(q) || item.tags.any { it.lowercase().contains(q) } ||
                 item.urls.any { it.lowercase().contains(q) } ||
                 (item.passkey?.rpId?.lowercase()?.contains(q) == true)
             typeOk && queryOk
         }
     }
 
+    if(tagging) AlertDialog(onDismissRequest = { tagging = false }, title = { Text(if(zh) "添加标签" else "Add tags") },
+        text = { OutlinedTextField(tags, { tags = it }, label = { Text(if(zh) "每行一个，保留现有标签" else "One per line; existing tags retained") }) },
+        confirmButton = { TextButton(onClick = { takagi.ru.rosettapass.state.StagingRepository.tag(selectedIds, tags.lines().filter(String::isNotEmpty)); tagging = false }) { Text(if(zh) "应用" else "Apply") } },
+        dismissButton = { TextButton(onClick = { tagging = false }) { Text(if(zh) "取消" else "Cancel") } })
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -81,8 +92,16 @@ fun ItemInspectorSheet(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onSelectAll) { Text(stringResource(R.string.action_select_all)) }
-                    TextButton(onClick = onDeselectAll) { Text(stringResource(R.string.action_deselect_all)) }
+                    TextButton(onClick = { if(filtered.size == items.size) onSelectAll() else takagi.ru.rosettapass.state.StagingRepository.setSelection(selectedIds + filtered.map { it.id }) }) { Text(if(zh) "选中筛选结果" else "Select visible") }
+                    TextButton(onClick = { if(filtered.size == items.size) onDeselectAll() else takagi.ru.rosettapass.state.StagingRepository.setSelection(selectedIds - filtered.map { it.id }.toSet()) }) { Text(if(zh) "取消筛选结果" else "Clear visible") }
+                }
+                Row {
+                    TextButton(onClick = { val visible = filtered.map { it.id }.toSet(); takagi.ru.rosettapass.state.StagingRepository.setSelection((selectedIds - visible) + (visible - selectedIds)) }) { Text(if(zh) "反选筛选结果" else "Invert visible") }
+                    TextButton(onClick = { tagging = true }, enabled = selectedIds.isNotEmpty()) { Text(if(zh) "添加标签" else "Add tags") }
+                }
+                Row {
+                    TextButton(onClick = { grouping = true }, enabled = selectedIds.isNotEmpty()) { Text(if(zh) "批量分组" else "Move selected") }
+                    TextButton(onClick = { takagi.ru.rosettapass.state.StagingRepository.undo() }, enabled = canUndo) { Text(if(zh) "撤销上次修改" else "Undo last change") }
                 }
             }
 
@@ -120,7 +139,9 @@ fun ItemInspectorSheet(
                     ItemType.PASSKEY to R.string.type_passkey,
                     ItemType.TOTP to R.string.type_totp,
                     ItemType.NOTE to R.string.type_note,
-                    ItemType.CARD to R.string.type_card
+                    ItemType.CARD to R.string.type_card,
+                    ItemType.IDENTITY to R.string.type_identity, ItemType.ADDRESS to R.string.type_address,
+                    ItemType.SSH_KEY to R.string.type_ssh, ItemType.WIFI to R.string.type_wifi, ItemType.LICENSE to R.string.type_license
                 )
                 items(filterChips) { (type, labelRes) ->
                     val count = when (type) {
@@ -155,10 +176,16 @@ fun ItemInspectorSheet(
                         selected = item.id in selectedIds,
                         onToggle = { onToggleItem(item.id) }
                     )
+                    TextButton(onClick = { editing = item }) { Text(if(zh) "编辑" else "Edit") }
                 }
             }
         }
     }
+    editing?.let { ItemEditor(it, takagi.ru.rosettapass.state.StagingRepository::edit, { editing = null }) }
+    if(grouping) AlertDialog(onDismissRequest = { grouping = false }, title = { Text(if(zh) "批量分组" else "Move selected") },
+        text = { OutlinedTextField(folder, { folder = it }, label = { Text(if(zh) "分组" else "Folder") }) },
+        confirmButton = { TextButton(onClick = { takagi.ru.rosettapass.state.StagingRepository.group(selectedIds, folder); grouping = false }) { Text(if(zh) "应用" else "Apply") } },
+        dismissButton = { TextButton(onClick = { grouping = false }) { Text(if(zh) "取消" else "Cancel") } })
 }
 
 @Composable

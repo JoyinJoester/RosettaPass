@@ -104,6 +104,17 @@ fun LoadedSourceCard(sources: List<StagingRepository.SourceMeta>, isBusy: Boolea
                     Column(Modifier.weight(1f)) {
                         Text(src.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(src.format.displayName(isZh), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val count = src.accounting
+                        Text(if (count.complete) {
+                            if (isZh) "来源 ${count.total} · 导入 ${count.imported} · 跳过 ${count.skipped} · 降级 ${count.downgraded}"
+                            else "Source ${count.total} · Imported ${count.imported} · Skipped ${count.skipped} · Partial ${count.downgraded}"
+                        } else if (isZh) "已导入 ${count.imported}；无法完整核算来源，请查看导入提示"
+                            else "Imported ${count.imported}; source accounting is incomplete. Review import warnings.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (count.attachments > 0 || count.history > 0) Text(
+                            if (isZh) "来源附件 ${count.attachments} · 历史 ${count.history}；保留情况见转换报告"
+                            else "Source attachments ${count.attachments} · History ${count.history}; see migration report for retention",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     Text("${src.count}", style = MaterialTheme.typography.titleMedium)
                 }
@@ -155,6 +166,11 @@ fun ItemType.labelRes(): Int = when (this) {
     ItemType.TOTP -> R.string.type_totp
     ItemType.NOTE -> R.string.type_note
     ItemType.CARD -> R.string.type_card
+    ItemType.IDENTITY -> R.string.type_identity
+    ItemType.ADDRESS -> R.string.type_address
+    ItemType.SSH_KEY -> R.string.type_ssh
+    ItemType.WIFI -> R.string.type_wifi
+    ItemType.LICENSE -> R.string.type_license
 }
 
 @Composable

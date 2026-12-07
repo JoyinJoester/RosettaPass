@@ -16,6 +16,8 @@ import java.util.UUID
 object BitwardenFormatAdapter {
     private const val MAX_PLAINTEXT_BYTES = 16 * 1024 * 1024
     private const val MAX_FILE_BYTES = 24 * 1024 * 1024
+    private val identityKeys = setOf("title", "firstName", "middleName", "lastName", "address1", "address2", "address3", "city", "state", "postalCode", "country", "company", "email", "phone", "ssn", "username", "passportNumber", "licenseNumber")
+    private val sshKeys = setOf("privateKey", "publicKey", "keyFingerprint")
     private val uuidRegex = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private val prettyJson = Json { prettyPrint = true }
 
@@ -99,7 +101,12 @@ object BitwardenFormatAdapter {
         val warnings = mutableListOf<String>()
         val rawItems = (root["items"] as? JsonArray).orEmpty()
 
+        var accepted = 0
+        var attachmentCount = 0
+        var historyCount = 0
         for (el in rawItems) {
+            takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
+            val before = items.size
             val obj = el as? JsonObject ?: continue
             val name = obj.str("name").orEmpty().ifBlank { "Untitled" }
             val folder = obj.str("folderId")?.let { folderNames[it] }.orEmpty()
@@ -240,33 +247,38 @@ object BitwardenFormatAdapter {
                 }
 
                 4, 5 -> {
-                    // Identity / SSH Key -> preserve as note with custom fields so nothing is lost
                     val sectionKey = if (obj.intVal("type") == 4) "identity" else "sshKey"
-                    val extraFields = (obj[sectionKey] as? JsonObject)?.entries?.mapNotNull { (k, v) ->
-                        val text = (v as? JsonPrimitive)?.takeIf { it.isString }?.content
-                        if (text.isNullOrBlank()) null else CustomField(k, text, isHidden = k == "privateKey")
-                    }.orEmpty()
-                    items += VaultItem(
-                        type = ItemType.NOTE,
-                        title = name,
-                        folder = folder,
-                        favorite = favorite,
-                        notes = notes,
-                        customFields = extraFields + customFields,
-                        createdAt = createdAt,
-                        modifiedAt = modifiedAt
-                    )
+                    val values = (obj[sectionKey] as? JsonObject)?.entries?.mapNotNull { (k, v) ->
+                        (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { k to it }
+                    }?.toMap().orEmpty()
+                    items += VaultItem(type = if(sectionKey == "identity") ItemType.IDENTITY else ItemType.SSH_KEY,
+                        title = name, folder = folder, favorite = favorite, notes = notes,
+                        structuredFields = values, customFields = customFields, createdAt = createdAt, modifiedAt = modifiedAt)
                 }
 
-                else -> warnings += "Skipped unsupported Bitwarden item type for '$name'"
+                else -> warnings += "Skipped unsupported Bitwarden item type"
+            }
+            attachmentCount += (obj["attachments"] as? JsonArray).orEmpty().size
+            if(items.size > before) {
+                accepted++
+                val current = items[before]
+                val history = (obj["passwordHistory"] as? JsonArray).orEmpty().map { entry ->
+                    val h = entry.jsonObject
+                    current.copy(password = h.str("password").orEmpty(), modifiedAt = h.str("lastUsedDate")?.let(::parseIsoMillis) ?: 0,
+                        history = emptyList())
+                }
+                historyCount += history.size
+                items[before] = current.copy(history = history)
             }
         }
 
+        if(attachmentCount > 0) warnings += "Bitwarden JSON references $attachmentCount attachments without file contents; export them separately."
         return VaultBundle(
             sourceLabel = sourceLabel,
             sourceFormat = if (isEncrypted) FormatId.BITWARDEN_JSON_ENCRYPTED else FormatId.BITWARDEN_JSON,
             items = items,
-            warnings = warnings
+            warnings = warnings,
+            accounting = SourceAccounting(rawItems.size, accepted, rawItems.size - accepted, attachments = attachmentCount, history = historyCount)
         )
     }
 
@@ -296,6 +308,9 @@ object BitwardenFormatAdapter {
                     ItemType.LOGIN, ItemType.PASSKEY, ItemType.TOTP -> 1
                     ItemType.NOTE -> 2
                     ItemType.CARD -> 3
+                    ItemType.IDENTITY -> 4
+                    ItemType.SSH_KEY -> 5
+                    else -> { warnings += "Bitwarden: skipped unsupported structured record"; continue }
                 }
                 val fidoArray = item.passkey?.let { pk ->
                     if (pk.algorithm != PasskeyPrivateKeySupport.ALGORITHM_ES256) {
@@ -325,9 +340,14 @@ object BitwardenFormatAdapter {
                     put("creationDate", Instant.ofEpochMilli(item.createdAt.coerceAtLeast(0)).toString())
                     put("revisionDate", Instant.ofEpochMilli(item.modifiedAt.coerceAtLeast(0)).toString())
 
-                    if (item.customFields.isNotEmpty()) {
+                    if(item.history.isNotEmpty()) putJsonArray("passwordHistory") {
+                        item.history.forEach { addJsonObject { put("password", it.password); put("lastUsedDate", Instant.ofEpochMilli(it.modifiedAt.coerceAtLeast(0)).toString()) } }
+                    }
+                    val structuredKeys = if(item.type == ItemType.IDENTITY) identityKeys else sshKeys
+                    val extraStructured = item.structuredFields.filterKeys { it !in structuredKeys }.map { (key, value) -> CustomField("Structured:$key", value, true) }
+                    if (item.customFields.isNotEmpty() || extraStructured.isNotEmpty()) {
                         putJsonArray("fields") {
-                            item.customFields.forEach { cf ->
+                            (item.customFields + extraStructured).forEach { cf ->
                                 addJsonObject {
                                     put("name", cf.name)
                                     put("value", cf.value)
@@ -339,6 +359,9 @@ object BitwardenFormatAdapter {
                     }
 
                     when (bwType) {
+                        4, 5 -> putJsonObject(if(bwType == 4) "identity" else "sshKey") {
+                            item.structuredFields.filterKeys { it in structuredKeys }.forEach { (key, value) -> put(key, value) }
+                        }
                         1 -> {
                             putJsonObject("login") {
                                 put("username", item.username.ifBlank { null }?.let(::JsonPrimitive) ?: JsonNull)

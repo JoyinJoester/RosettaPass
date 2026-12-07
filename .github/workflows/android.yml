@@ -1,0 +1,122 @@
+name: Android verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-37.1' 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Verify and build
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :kotpass:test :app:lintRelease :app:assembleRelease -Pe2e :e2e:assembleDebug :e2e:assembleDebugAndroidTest
+      - name: Check artifact
+        run: |
+          python tools/check-apk.py app/build/outputs/apk/release/app-release-unsigned.apk --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          python tools/verify-attachment-export.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify with independent and official readers
+        run: |
+          python -m pip install pykeepass==4.1.1.post1
+          python tools/verify-keepass-export.py
+          mkdir -p build/compat-sources
+          npm pack @bitwarden/cli@2026.11.1 --pack-destination build/compat-sources
+          tar -xzf build/compat-sources/bitwarden-cli-2026.11.1.tgz -C build/compat-sources
+          npm install --ignore-scripts --prefix build/compat-sources/package
+          node tools/verify-official-importers.cjs
+      - name: Publish verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-verification
+          path: |
+            app/build/reports/
+            kotpass/build/reports/
+            app/build/outputs/apk/release/
+            e2e/build/outputs/apk/
+  emulator:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [32, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-37.1' 'platforms;android-37' 'build-tools;36.0.0'
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          disable-animations: true
+          script: bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=takagi.ru.rosettapass.StartupTest,takagi.ru.rosettapass.OperationCancellationTest,takagi.ru.rosettapass.ExportProviderTest,takagi.ru.rosettapass.WorkbenchDeviceTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-${{ matrix.api }}
+          path: app/build/reports/androidTests/
+  release-emulator:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [32, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-verification
+      - name: Sign isolated acceptance APK
+        run: |
+          sdkmanager 'build-tools;36.0.0'
+          keytool -genkeypair -keystore "$RUNNER_TEMP/acceptance.jks" -storepass android -keypass android -alias acceptance -keyalg RSA -validity 2 -dname 'CN=CI acceptance only'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/acceptance.jks" --ks-pass pass:android --key-pass pass:android --out "$RUNNER_TEMP/acceptance.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$RUNNER_TEMP/acceptance.apk"
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install "$RUNNER_TEMP/acceptance.apk"
+            adb install e2e/build/outputs/apk/debug/e2e-debug.apk
+            adb install e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk
+            python tools/run-release-e2e.py --serial emulator-5554
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-emulator-${{ matrix.api }}
+          path: build/release-e2e/

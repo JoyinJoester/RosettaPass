@@ -18,6 +18,14 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class ReleaseWorkflowTest {
     @Rule public org.junit.rules.TestName testName = new org.junit.rules.TestName();
+    @Rule public org.junit.rules.TestWatcher failureEvidence = new org.junit.rules.TestWatcher() {
+        @Override protected void failed(Throwable error, org.junit.runner.Description description) {
+            if (device != null && context != null) {
+                try { device.dumpWindowHierarchy(new File(context.getFilesDir(), "failure-" + description.getMethodName() + ".xml")); }
+                catch (IOException ignored) { /* Keep the original assertion failure. */ }
+            }
+        }
+    };
     private UiDevice device;
     private Context context;
     private File documents;
@@ -102,19 +110,29 @@ public class ReleaseWorkflowTest {
                     while (!target.isClickable() && target.getParent() != null) target = target.getParent();
                 }
                 target.click();
-                device.waitForIdle(); return;
+                device.waitForIdle();
+                if(text.equals("清空内存|Wipe RAM")) confirmWipe();
+                if(text.equals("转换并保存|Convert & Save")) reviewExport();
+                return;
             }
             catch(StaleObjectException stale) { if(attempt==2) throw stale; }
         }
+    }
+    private void reviewExport() throws Exception { click("确认并继续|Confirm and continue"); }
+    private void confirmWipe() throws Exception {
+        UiObject2 confirm = device.wait(Until.findObject(By.text(Pattern.compile("确认清空|Clear data"))), 1500);
+        if(confirm != null) { confirm.click(); device.waitForIdle(); }
     }
     private void root() throws Exception {
         device.wait(Until.hasObject(By.pkg(Pattern.compile(".*documentsui"))),10000);
         device.waitForIdle();
         if(device.hasObject(By.text(Pattern.compile("edge.csv|interop-keepass.kdbx")))) return;
+        UiObject2 shortcut = device.findObject(By.text("Rosetta E2E"));
+        if(shortcut != null) { shortcut.click(); find("edge.csv|interop-keepass.kdbx"); return; }
         BySelector rootsSelector=By.res(Pattern.compile(".*:id/roots_list"));
         UiObject2 roots=device.findObject(rootsSelector);
         if(roots==null) {
-            UiObject2 nav=device.wait(Until.findObject(By.desc(Pattern.compile("显示根目录|Show roots|打开导航抽屉|Open navigation drawer"))),5000);
+            UiObject2 nav=device.wait(Until.findObject(By.desc(Pattern.compile("显示根目录|顯示根目錄|Show roots|打开导航抽屉|Open navigation drawer"))),5000);
             if(nav!=null) nav.click();
             roots=device.wait(Until.findObject(rootsSelector),5000);
         }
@@ -127,7 +145,7 @@ public class ReleaseWorkflowTest {
     private void pick(String name,boolean append) throws Exception {
         if(!device.hasObject(By.text(Pattern.compile("打开备份文件|Open a backup")))) {
             if(append) click("追加合并|Add / Merge");
-            else { find("追加合并|Add / Merge"); device.findObject(By.desc(Pattern.compile("清空内存|Wipe RAM"))).click(); }
+            else { find("追加合并|Add / Merge"); click("清空内存|Wipe RAM"); }
         }
         click("打开备份文件|Open a backup");
         root(); click(name);
@@ -136,7 +154,7 @@ public class ReleaseWorkflowTest {
     private File shareOutput() throws Exception {
         UiObject2 action = device.wait(Until.findObject(By.desc(Pattern.compile("分享|Share"))), 10000);
         assertNotNull("Share action ready", action);
-        action.click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        action.click(); reviewExport(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
         return new File(context.getFilesDir(), "received.bin");
     }
     private void target(String search,String label) throws Exception {
@@ -169,7 +187,7 @@ public class ReleaseWorkflowTest {
         UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText").enabled(true)),15000); assertNotNull(field); field.setText(password); click("继续|Continue");
         assertTrue("Decrypt completed", device.wait(Until.gone(By.clazz("android.widget.EditText").enabled(false)),60000));
     }
-    private void sendFixture(String name) {
+    private void sendFixture(String name) throws Exception {
         android.net.Uri uri=android.provider.DocumentsContract.buildDocumentUri("takagi.ru.rosettapass.e2e.documents",name);
         android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_SEND)
             .setComponent(new android.content.ComponentName(APP,APP+".MainActivity"))
@@ -177,11 +195,165 @@ public class ReleaseWorkflowTest {
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.setClipData(android.content.ClipData.newRawUri(name,uri));
         context.startActivity(intent);
+        UiObject2 replace = device.wait(Until.findObject(By.text(Pattern.compile("替换|Replace"))), 1500);
+        if(replace != null) { replace.click(); device.waitForIdle(); }
     }
     @After public void restoreRotation() throws Exception {
         if (device != null) { device.setOrientationNatural(); device.unfreezeRotation(); }
     }
 
+
+    private java.util.Set<String> downloadNames() throws Exception {
+        java.util.Set<String> ids=new java.util.HashSet<>();
+        String rows=device.executeShellCommand("content query --uri content://media/external/downloads --projection _id:_display_name:relative_path:is_pending");
+        java.util.regex.Matcher matcher=Pattern.compile("_id=([0-9]+), _display_name=[^\\r\\n]+, relative_path=Download/RosettaPass/, is_pending=0").matcher(rows);
+        while(matcher.find()) ids.add(matcher.group(1));
+        return ids;
+    }
+    private String newDownload(java.util.Set<String> before) throws Exception {
+        java.util.Set<String> after=downloadNames(); after.removeAll(before);
+        assertEquals("Exactly one new published download",1,after.size());
+        return after.iterator().next();
+    }
+    @Test public void downloadsAndAnonymousReportThroughReleaseUi() throws Exception {
+        sendFixture("edge.csv"); selected(2); target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        java.util.Set<String> before=downloadNames();
+        click("保存到下载目录|Save to Downloads"); reviewExport(); find("转换导出完成|Conversion complete");
+        String name=newDownload(before);
+        try {
+            String data=device.executeShellCommand("content read --uri content://media/external/downloads/"+name);
+            assertEquals(PASSWORD,new JSONObject(data).getJSONArray("items").getJSONObject(0).getJSONObject("login").getString("password"));
+            before=downloadNames(); click("导出匿名报告|Export anonymous report");
+            find("已保存到 Download/RosettaPass.*|Saved to Download/RosettaPass.*");
+            String reportName=newDownload(before);
+            try {
+                String report=device.executeShellCommand("content read --uri content://media/external/downloads/"+reportName);
+                JSONObject json=new JSONObject(report);
+                assertTrue(json.getBoolean("generatedOutputVerified"));
+                assertEquals(2,json.getInt("selectedRecords"));
+                assertFalse(report.contains("Edge Login")); assertFalse(report.contains("synthetic"));
+                assertFalse(json.getBoolean("destinationRestoreVerified"));
+            } finally { device.executeShellCommand("content delete --uri content://media/external/downloads/"+reportName); }
+        } finally { device.executeShellCommand("content delete --uri content://media/external/downloads/"+name); }
+    }
+    @Test public void editorUndoWizardAndOtpWorkspaceThroughReleaseUi() throws Exception {
+        sendFixture("edge.csv"); selected(2);
+        click("迁移向导|Migration guide"); click("下一步|Next"); click("上一步|Back"); click("取消|Cancel"); selected(2);
+        click("查看并勾选|Inspect & Select");
+        click("编辑|Edit");
+        List<UiObject2> fields=device.wait(Until.findObjects(By.clazz("android.widget.EditText")),5000);
+        assertTrue(fields.size()>=3); fields.get(0).setText("Edited synthetic"); fields.get(2).setText(" changed password ");
+        click("保存修改|Save changes"); find("Edited synthetic");
+        click("撤销上次修改|Undo last change"); find("Edge Login");
+        device.pressBack(); target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        File out=shareOutput(); assertEquals(PASSWORD,new JSONObject(text(out)).getJSONArray("items").getJSONObject(0).getJSONObject("login").getString("password"));
+        device.pressBack(); selected(2); click("清空内存|Wipe RAM");
+        write("workspace.txt","otpauth://totp/First:a?secret=JBSWY3DPEHPK3PXP&issuer=First\notpauth://totp/Second:b?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Second\n");
+        sendFixture("workspace.txt"); selected(2); click("验证器迁移与核验|Authenticator migration and verification");
+        assertFalse(device.hasObject(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))));
+        click("显示二维码与验证码|Show QR and code");
+        assertTrue(device.wait(Until.hasObject(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))),5000));
+        find("[0-9]{6}"); click("下一个|Next");
+        assertFalse(device.hasObject(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))));
+        find("2 / 2.*"); click("关闭|Close"); selected(2);
+    }
+    @Test public void customCsvMappingTemplateThroughReleaseUi() throws Exception {
+        write("mapping.csv","title;user;secret\nMapped; user ;\" pass,\"\"q\"\" \"\n");
+        click("自定义 CSV 映射导入|Import with CSV mapping"); root(); click("mapping.csv");
+        click("分隔符: ,|Delimiter: ,"); click(";");
+        click("1 · title: 忽略|1 · title: IGNORE"); click("标题|TITLE");
+        click("2 · user: 忽略|2 · user: IGNORE"); click("账号|USERNAME");
+        click("3 · secret: 忽略|3 · secret: IGNORE"); click("密码|PASSWORD");
+        find("模板名称.*|Template name.*");
+        UiObject2 template=device.findObject(By.clazz("android.widget.EditText")); assertNotNull(template); template.setText("synthetic-template");
+        click("保存映射模板|Save mapping template");
+        click("3 · secret: 密码|3 · secret: PASSWORD"); click("忽略|IGNORE");
+        UiObject2 savedTemplate=device.wait(Until.findObject(By.text("synthetic-template").clazz("android.widget.TextView")),5000);
+        assertNotNull("Saved mapping template",savedTemplate); savedTemplate.click();
+        find("3 · secret: 密码|3 · secret: PASSWORD");
+        click("导入映射结果|Import mapped records"); selected(1);
+        target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        JSONObject login=new JSONObject(text(shareOutput())).getJSONArray("items").getJSONObject(0).getJSONObject("login");
+        assertEquals(" user ",login.getString("username")); assertEquals(" pass,\"q\" ",login.getString("password"));
+    }
+    @Test public void selectiveMergeKeepsUncheckedFieldsThroughReleaseUi() throws Exception {
+        sendFixture("edge.csv"); selected(2);
+        write("merge-field.csv","name,url,username,password,note\nIncoming title,https://example.invalid, user , new secret ,incoming note\n");
+        android.net.Uri uri=android.provider.DocumentsContract.buildDocumentUri("takagi.ru.rosettapass.e2e.documents","merge-field.csv");
+        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setComponent(new android.content.ComponentName(APP,APP+".MainActivity"))
+            .setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM,uri)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.setClipData(android.content.ClipData.newRawUri("fixture",uri)); context.startActivity(intent);
+        click("追加|Add"); click("选择字段合并|Merge fields");
+        click("密码|Password");
+        device.waitForIdle();
+        UiObject2 passwordChoice=find("密码|Password");
+        while(passwordChoice != null && !passwordChoice.isCheckable()) passwordChoice=passwordChoice.getParent();
+        assertNotNull("Password field checkbox",passwordChoice);
+        assertTrue("Password is selected for replacement", passwordChoice.isChecked());
+        click("确认导入.*|Confirm import.*"); selected(2);
+        target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
+        JSONArray records=new JSONObject(text(shareOutput())).getJSONArray("items");
+        JSONObject first=records.getJSONObject(0);
+        assertEquals("Edge Login",first.getString("name"));
+        assertEquals(" note\r\nend ",first.getString("notes"));
+        assertEquals(" new secret ",first.getJSONObject("login").getString("password"));
+        assertEquals("p2",records.getJSONObject(1).getJSONObject("login").getString("password"));
+    }
+
+    @Test public void workflowSettingsAndLanguageSurviveRestart() throws Exception {
+        try {
+            click("设置|Settings");
+            click("应用语言: .*|App language: .*"); click("English");
+            find("App language: English");
+            click("Share file lifetime: .*"); click("5 min");
+            click("Clear stale task on return: .*"); click("1 min");
+            device.executeShellCommand("am force-stop " + APP);
+            device.executeShellCommand("am start -W -n " + APP + "/.MainActivity");
+            click("Settings"); find("App language: English");
+            find("Share file lifetime: 5 min"); find("Clear stale task on return: 1 min");
+            click("App language: English"); click("简体中文");
+            find("应用语言: 简体中文"); find("分享文件有效期: 5 min");
+        } finally {
+            click("应用语言: .*|App language: .*"); click("跟随系统|System");
+            click("分享文件有效期: .*|Share file lifetime: .*"); click("60 min");
+            click("返回时清理过期任务: .*|Clear stale task on return: .*"); click("关闭|Off");
+        }
+    }
+
+    @Test public void backgroundLockUsesActualAndroidCredentialPrompt() throws Exception {
+        Assume.assumeTrue("Explicitly enable only on a disposable acceptance device",
+            "true".equals(InstrumentationRegistry.getArguments().getString("testDevicePin")));
+        Assume.assumeFalse("Only configure a PIN on an otherwise unsecured acceptance device",
+            context.getSystemService(android.app.KeyguardManager.class).isDeviceSecure());
+        boolean enabled=false;
+        device.executeShellCommand("locksettings set-pin 246810");
+        try {
+            assertTrue("Test device PIN configured",context.getSystemService(android.app.KeyguardManager.class).isDeviceSecure());
+            sendFixture("edge.csv"); selected(2); click("设置|Settings"); click("后台锁定|Lock on background");
+            enabled=true;
+            assertTrue("Background lock enabled",device.wait(Until.hasObject(By.checkable(true).checked(true)),5000));
+            device.pressHome();
+            assertTrue("App fully leaves the foreground",device.wait(Until.gone(By.pkg(APP)),5000));
+            device.waitForIdle();
+            device.executeShellCommand("am start -W -n " + APP + "/.MainActivity");
+            find("任务已锁定|Session locked"); click("解锁|Unlock");
+            UiObject2 pin=device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000);
+            assertNotNull("Android credential prompt",pin); pin.click(); pin.setText("246810"); device.pressEnter();
+            assertTrue("Session unlocks only after device authentication",device.wait(Until.gone(By.text(Pattern.compile("任务已锁定|Session locked"))),10000));
+            click("设置|Settings");
+            find("后台锁定|Lock on background"); click("后台锁定|Lock on background");
+            enabled=false;
+            device.pressBack(); selected(2);
+        } finally {
+            device.executeShellCommand("locksettings clear --old 246810");
+            // Recover via the real app UI if authentication failed; never edit app preferences from shell.
+            device.executeShellCommand("am force-stop " + APP);
+            device.executeShellCommand("am start -W -n " + APP + "/.MainActivity");
+            if(enabled) { click("设置|Settings"); click("后台锁定|Lock on background"); }
+        }
+    }
     @Test public void cancelSlowReadAndProviderFailuresKeepExistingCredentials() throws Exception {
         sendFixture("edge.csv"); selected(2);
         write("slow.csv", "synthetic slow source");
@@ -221,7 +393,7 @@ public class ReleaseWorkflowTest {
             assertEquals(PASSWORD, new JSONObject(output.toString("UTF-8")).getJSONArray("items").getJSONObject(0).getJSONObject("login").getString("password"));
         }
         device.executeShellCommand("am start -W -f 0x00020000 -n " + APP + "/.MainActivity"); selected(2);
-        device.findObject(By.desc(Pattern.compile("清空内存|Wipe RAM"))).click(); find("打开备份文件|Open a backup");
+        click("清空内存|Wipe RAM"); find("打开备份文件|Open a backup");
         for (android.net.Uri uri : new android.net.Uri[]{first, second}) {
             try (InputStream ignored = context.getContentResolver().openInputStream(uri)) { fail("Wiped share must not open"); }
             catch (FileNotFoundException expected) { }
@@ -432,7 +604,7 @@ public class ReleaseWorkflowTest {
         sendFixture("monica.enc"); unlock("wrong"); find(".*密码错误.*");
         unlock("test-master-password"); selected(2);
         target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
-        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); reviewExport(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
         JSONArray items=new JSONObject(text(new File(context.getFilesDir(),"received.bin"))).getJSONArray("items");
         assertEquals(2,items.length()); assertEquals(" monica secret ",items.getJSONObject(0).getJSONObject("login").getString("password"));
     }
@@ -455,7 +627,7 @@ public class ReleaseWorkflowTest {
         find("重复与冲突|Duplicates and conflicts");
         click("全部保留两条|Keep all copies"); click("确认导入.*|Confirm import.*"); selected(3);
         target("Aegis", "Aegis 验证器 JSON|Aegis Authenticator JSON");
-        device.findObject(By.desc(Pattern.compile("分享|Share"))).click();
+        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); reviewExport();
         click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
         JSONArray entries = new JSONObject(text(new File(context.getFilesDir(), "received.bin"))).getJSONObject("db").getJSONArray("entries");
         assertEquals(3, entries.length());
@@ -480,7 +652,7 @@ public class ReleaseWorkflowTest {
             target("Bitwarden", "Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
             UiObject2 shareButton = device.wait(Until.findObject(By.desc(Pattern.compile("分享|Share"))), 5000);
             assertNotNull("Share action after browser conversion", shareButton);
-            shareButton.click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+            shareButton.click(); reviewExport(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
             JSONObject item = new JSONObject(text(new File(context.getFilesDir(), "received.bin"))).getJSONArray("items").getJSONObject(0);
             assertEquals(PASSWORD, item.getJSONObject("login").getString("password"));
             assertEquals(" user ", item.getJSONObject("login").getString("username"));
@@ -541,7 +713,7 @@ public class ReleaseWorkflowTest {
         device.setOrientationLeft(); device.waitForIdle(); device.setOrientationNatural(); device.waitForIdle();
         device.pressBack(); selected(4);
         assertEquals(APP,device.getCurrentPackageName());
-        find("追加合并|Add / Merge"); device.findObject(By.desc(Pattern.compile("清空内存|Wipe RAM"))).click();
+        find("追加合并|Add / Merge"); click("清空内存|Wipe RAM");
         find("打开备份文件|Open a backup");
     }
     @Test public void duplicateReviewSurvivesRotationAndExportsChoice() throws Exception {
@@ -589,15 +761,38 @@ public class ReleaseWorkflowTest {
     }
 
     @Test public void keepassDxOpensConvertedDatabase() throws Exception {
+        checkKeePassDx(false);
+    }
+
+    @Test public void keepassDxOpensSharedDatabase() throws Exception {
+        checkKeePassDx(true);
+    }
+
+    private void checkKeePassDx(boolean openFromSender) throws Exception {
         org.junit.Assume.assumeTrue("Pass -e keepassDx true with KeePassDX installed on an isolated device",
             "true".equals(InstrumentationRegistry.getArguments().getString("keepassDx")));
-        pick("edge.csv",false); selected(2);
+        if (openFromSender) sendFixture("edge.csv"); else pick("edge.csv",false);
+        selected(2);
         target("KeePass","KeePass KDBX4 数据库|KeePass KDBX4");
-        save("interop-keepass.kdbx",true);
+        if (openFromSender || "true".equals(InstrumentationRegistry.getArguments().getString("nativeShare"))) {
+            click("分享|Share"); reviewExport(); encrypt(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+            Files.copy(new File(context.getFilesDir(),"received.bin").toPath(), new File(documents,"interop-keepass.kdbx").toPath());
+        } else save("interop-keepass.kdbx",true);
         device.executeShellCommand("am force-stop com.kunzisoft.keepass.libre");
-        device.executeShellCommand("am start -W -n com.kunzisoft.keepass.libre/com.kunzisoft.keepass.activities.FileDatabaseSelectActivity");
-        click("打开已有.*|打开现有.*|Open existing vault|Open existing database");
+        if(openFromSender) {
+            // A normal sender's ACTION_VIEW grant tests native KDBX decryption independently
+            // of DocumentsUI. It does not stand in for the separate SAF acceptance test.
+            android.net.Uri uri=android.provider.DocumentsContract.buildDocumentUri("takagi.ru.rosettapass.e2e.documents","interop-keepass.kdbx");
+            android.content.Intent view=new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setPackage("com.kunzisoft.keepass.libre").setDataAndType(uri,"application/x-kdbx")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK | android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            view.setClipData(android.content.ClipData.newRawUri("Synthetic KeePass database",uri));
+            context.startActivity(view);
+        } else {
+        device.executeShellCommand("am start -W -f 0x10008000 -n com.kunzisoft.keepass.libre/com.kunzisoft.keepass.activities.FileDatabaseSelectActivity");
+        click("打开已有.*|打开现有.*|選擇已存在之資料庫|Open existing vault|Open existing database");
         root(); click("interop-keepass.kdbx");
+        }
         UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000);
         assertNotNull("KeePassDX password prompt",field); field.click(); field.setText("test-master-password");
         device.waitForIdle();
@@ -606,14 +801,24 @@ public class ReleaseWorkflowTest {
             device.pressBack(); device.wait(Until.gone(imeDone),5000); device.waitForIdle();
         }
         UiObject2 unlock=device.wait(Until.findObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")),5000);
-        assertNotNull("KeePassDX unlock action",unlock); unlock.click();
-        boolean opened=device.wait(Until.hasObject(By.text("Edge Login")),5000);
-        // The keyboard's inset animation can move the button during the first click.
-        if(!opened && device.hasObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")) &&
-            !device.hasObject(By.res("com.kunzisoft.keepass.libre","activity_password_info_text"))) {
+        assertNotNull("KeePassDX unlock action",unlock);
+        boolean opened=false;
+        // Wait for keyboard/window transitions before retrying the same native action.
+        for(int attempt=0; attempt<4 && !opened; attempt++) {
             device.waitForIdle();
-            device.findObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button")).click();
-            opened=device.wait(Until.hasObject(By.text("Edge Login")),20000);
+            UiObject2 action=device.findObject(By.res("com.kunzisoft.keepass.libre","activity_password_open_button"));
+            if(action != null) action.click();
+            opened=device.wait(Until.hasObject(By.text("Edge Login")),5000);
+            if(!opened && device.hasObject(By.text(Pattern.compile("稍後再說|以后再说|稍后再说|Later|Not now")))) {
+                // Invoke the native dialog's accessibility action; Back cancels opening
+                // on KeePassDX versions that ask before decrypting the database.
+                android.view.accessibility.AccessibilityNodeInfo root=InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
+                List<android.view.accessibility.AccessibilityNodeInfo> buttons=root.findAccessibilityNodeInfosByViewId("android:id/button2");
+                assertFalse("KeePassDX notification choice",buttons.isEmpty());
+                assertTrue(buttons.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                opened=device.wait(Until.hasObject(By.text("Edge Login")),20000);
+            }
+            if(device.hasObject(By.res("com.kunzisoft.keepass.libre","activity_password_info_text"))) break;
         }
         if(!opened) device.dumpWindowHierarchy(new File(context.getFilesDir(),"keepass-failure.xml"));
         assertTrue("KeePassDX recovered login titles",opened);
@@ -647,7 +852,7 @@ public class ReleaseWorkflowTest {
         pick("04-monica.enc",false); unlock("wrong"); find(".*密码错误.*"); unlock("test-master-password"); selected(4);
         target("Bitwarden","Bitwarden 明文 JSON|Bitwarden Plaintext JSON");
         click("转换并保存|Convert & Save"); device.wait(Until.hasObject(By.pkg(Pattern.compile(".*documentsui"))),10000); device.pressBack(); selected(4);
-        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
+        device.findObject(By.desc(Pattern.compile("分享|Share"))).click(); reviewExport(); click("Rosetta E2E Receiver"); find("SHARE_READ_OK");
         assertEquals(4,new JSONObject(text(new File(context.getFilesDir(),"received.bin"))).getJSONArray("items").length());
     }
 }

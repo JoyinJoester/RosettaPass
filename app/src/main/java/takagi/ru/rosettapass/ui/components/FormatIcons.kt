@@ -43,4 +43,5 @@ fun ItemType.icon(): ImageVector = when (this) {
     ItemType.TOTP -> Icons.Rounded.Timer
     ItemType.NOTE -> Icons.Rounded.Description
     ItemType.CARD -> Icons.Rounded.CreditCard
+    else -> Icons.Rounded.Description
 }

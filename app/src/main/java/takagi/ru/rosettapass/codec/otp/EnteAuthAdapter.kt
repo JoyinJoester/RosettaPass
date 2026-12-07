@@ -51,7 +51,7 @@ object EnteAuthAdapter {
                         listOf(CustomField("Ente:tags", JsonArray(tags.map(::JsonPrimitive)).toString())))
             } catch (_: Exception) { throw IllegalArgumentException("Invalid Ente OTP at line ${index + 1}") }
         }.toList()
-        return VaultBundle(label, FormatId.ENTE_AUTH_TXT, items, warnings)
+        return VaultBundle(label, FormatId.ENTE_AUTH_TXT, items, warnings, SourceAccounting(sources.size, items.size, sources.size - items.size))
     }
     fun canExport(item: VaultItem) = item.totp?.otpType in setOf(OtpType.TOTP, OtpType.HOTP, OtpType.STEAM)
     fun exportBytes(items: List<VaultItem>): Pair<ByteArray, List<String>> {

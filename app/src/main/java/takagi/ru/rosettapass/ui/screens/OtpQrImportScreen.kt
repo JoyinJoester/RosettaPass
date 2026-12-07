@@ -46,7 +46,9 @@ fun OtpQrImportScreen(
     var scanning by rememberSaveable { mutableStateOf(false) }
     // Secret input must never enter saved instance state.
     var text by remember { mutableStateOf("") }
+    val session = androidx.activity.compose.LocalActivity.current as? takagi.ru.rosettapass.SessionActivity
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        session?.externalPickerActive = false
         if (it.isNotEmpty()) onImages(it)
     }
     BackHandler { if (scanning) scanning = false else if (!ui.isBusy) onClose() }
@@ -69,7 +71,7 @@ fun OtpQrImportScreen(
                         Button(onClick = { scanning = true }, enabled = !ui.isBusy, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.qr_scan))
                         }
-                        OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !ui.isBusy, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { session?.externalPickerActive = true; picker.launch(arrayOf("image/*")) }, enabled = !ui.isBusy, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.qr_images))
                         }
                     }

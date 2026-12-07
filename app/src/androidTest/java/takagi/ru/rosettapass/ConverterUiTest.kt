@@ -91,7 +91,7 @@ class ConverterUiTest {
         compose.onNodeWithText("Monica", useUnmergedTree = true).performScrollTo().performClick()
         compose.onNodeWithText("Monica-backup.zip").assertExists()
         compose.onNodeWithText("查看并勾选").performScrollTo().performClick()
-        compose.onNodeWithText("全不选").performClick()
+        compose.onNodeWithText("取消筛选结果").performClick()
         compose.runOnIdle { assertTrue(state.selectedIds.isEmpty()); inspector = false }
         compose.onNodeWithText("转换并保存").assertIsNotEnabled()
         compose.runOnIdle { state = state.copy(selectedIds = state.items.mapTo(mutableSetOf()) { it.id }) }

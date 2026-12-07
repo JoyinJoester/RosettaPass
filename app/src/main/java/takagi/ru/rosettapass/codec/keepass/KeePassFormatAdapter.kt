@@ -9,6 +9,14 @@ import app.keemobile.kotpass.database.KeePassDatabase
 import app.keemobile.kotpass.database.decode
 import app.keemobile.kotpass.database.encode
 import app.keemobile.kotpass.database.modifiers.modifyParentGroup
+import app.keemobile.kotpass.database.modifiers.binaries
+import app.keemobile.kotpass.database.modifiers.modifyBinaries
+import app.keemobile.kotpass.models.BinaryData
+import app.keemobile.kotpass.models.BinaryReference
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import takagi.ru.rosettapass.codec.readVaultBytes
+import kotlinx.serialization.json.*
 import app.keemobile.kotpass.models.Entry
 import app.keemobile.kotpass.models.EntryFields
 import app.keemobile.kotpass.models.EntryValue
@@ -64,19 +72,44 @@ object KeePassFormatAdapter {
             contentParser = KeePassXmlContentParser,
             cipherProviders = cipherProviders
         )
+        var attachmentBytes = 0L
+        val binaryCache = mutableMapOf<ByteString, ByteString>()
+        fun readBinary(hash: ByteString): ByteString = binaryCache.getOrPut(hash) {
+            val data = db.binaries[hash] ?: error("Missing KeePass attachment")
+            val raw = data.inputStream().use { it.readVaultBytes(16 * 1024 * 1024) }
+            try {
+                attachmentBytes += raw.size
+                require(attachmentBytes <= 32 * 1024 * 1024) { "Attachment total exceeds 32 MiB" }
+                raw.toByteString()
+            } finally { raw.fill(0) }
+        }
         val recycleBinUuid = db.content.meta.recycleBinUuid
         val items = mutableListOf<VaultItem>()
         val warnings = mutableListOf<String>()
+        var total = 0
+        var skipped = 0
+        var attachments = 0
+        var history = 0
+        var tagRecords = 0
+        var autoTypes = 0
+        fun countGroup(group: Group): Int = group.entries.size + group.groups.sumOf(::countGroup)
 
         fun walkGroup(group: Group, pathPrefix: String, isRoot: Boolean) {
-            if (!isRoot && group.uuid == recycleBinUuid) return
+            if (!isRoot && group.uuid == recycleBinUuid) { val count = countGroup(group); total += count; skipped += count; return }
             val currentPath = when {
                 isRoot -> ""
                 pathPrefix.isBlank() -> group.name
                 else -> "$pathPrefix/${group.name}"
             }
             for (entry in group.entries) {
-                parseEntry(entry, currentPath)?.let(items::add)
+                takagi.ru.rosettapass.codec.ConversionWork.checkpoint()
+                total++
+                attachments += entry.binaries.size
+                history += entry.history.size
+                if(entry.tags.isNotEmpty()) tagRecords++
+                if(entry.autoType != null) autoTypes++
+                val parsed = parseEntry(entry, currentPath, ::readBinary)
+                if(parsed == null) skipped++ else items += parsed
             }
             for (child in group.groups) {
                 walkGroup(child, currentPath, isRoot = false)
@@ -84,11 +117,14 @@ object KeePassFormatAdapter {
         }
 
         walkGroup(db.content.group, "", isRoot = true)
+        if(skipped > 0) warnings += "KeePass: skipped $skipped empty/recycle-bin records."
+        if(autoTypes > 0) warnings += "KeePass omitted: $autoTypes auto-type configurations."
         return VaultBundle(
             sourceLabel = sourceLabel,
             sourceFormat = FormatId.KEEPASS_KDBX,
             items = items,
-            warnings = warnings
+            warnings = warnings,
+            accounting = SourceAccounting(total, items.size, skipped, attachments = attachments, history = history)
         )
     }
 
@@ -98,12 +134,13 @@ object KeePassFormatAdapter {
         val warnings = mutableListOf<String>()
         var skippedPasskeyExtensions = 0
 
+        val binaries = linkedMapOf<ByteString, BinaryData>()
         val entriesByFolder = linkedMapOf<String, MutableList<Entry>>()
         for (item in items) {
             if (item.passkey?.blobs != null) {
                 skippedPasskeyExtensions++
             }
-            val entry = buildEntry(item)
+            val entry = buildEntry(item, binaries)
             entriesByFolder.getOrPut(item.folder.trim()) { mutableListOf() }.add(entry)
         }
 
@@ -116,7 +153,7 @@ object KeePassFormatAdapter {
             credentials = credentials
         ).modifyParentGroup {
             copy(entries = rootEntries, groups = folderGroups)
-        }
+        }.modifyBinaries { binaries }
 
         if (skippedPasskeyExtensions > 0) {
             warnings += "KeePassDX passkey fields do not store FIDO2 PRF/largeBlob extensions ($skippedPasskeyExtensions passkey(s) exported without extensions)."
@@ -128,8 +165,13 @@ object KeePassFormatAdapter {
     }
 
     /** Uses the exact entry encoder/decoder without running a KDF for every preview row. */
-    internal fun previewItem(item: VaultItem): List<VaultItem> = listOfNotNull(parseEntry(buildEntry(item),
-        item.folder.split('/', '\\').map(String::trim).filter(String::isNotEmpty).joinToString("/")))
+    internal fun previewItem(item: VaultItem): List<VaultItem> {
+        val binaries = linkedMapOf<ByteString, BinaryData>()
+        val entry = buildEntry(item, binaries)
+        return listOfNotNull(parseEntry(entry,
+            item.folder.split('/', '\\').map(String::trim).filter(String::isNotEmpty).joinToString("/"),
+            { hash -> binaries.getValue(hash).rawContent.toByteString() }))
+    }
 
     private fun buildCredentials(password: String?, keyFileBytes: ByteArray?): Credentials {
         val pwd = password?.takeIf { it.isNotEmpty() }
@@ -142,7 +184,9 @@ object KeePassFormatAdapter {
         }
     }
 
-    private fun parseEntry(entry: Entry, folderPath: String): VaultItem? {
+    private fun parseEntry(entry: Entry, folderPath: String, binary: (ByteString) -> ByteString, depth: Int = 0): VaultItem? {
+        require(depth <= 1) { "Nested KeePass history is not supported" }
+        require(entry.history.size <= 1000) { "Too many history revisions" }
         val map: Map<String, String> = entry.fields.entries.associate { (k, v) -> k to v.content }
         fun get(name: String) = map[name].orEmpty()
 
@@ -158,7 +202,7 @@ object KeePassFormatAdapter {
         val passkey = parseKeePassDxPasskey(::get, title)
 
         val customFields = entry.fields.entries.mapNotNull { (k, v) ->
-            if (k in standardFieldNames || k in passkeyFieldNames || KeePassTotpCodec.isOtpField(k)) null
+            if (k == "RosettaPass.Structure.v1" || k in standardFieldNames || k in passkeyFieldNames || KeePassTotpCodec.isOtpField(k)) null
             else CustomField(k, v.content, isHidden = v is EntryValue.Encrypted)
         }
 
@@ -169,7 +213,10 @@ object KeePassFormatAdapter {
                 .forEach { add(it.value) }
         }.distinct()
 
-        val type = when {
+        val structure = map["RosettaPass.Structure.v1"]?.let { Json.parseToJsonElement(it).jsonObject }
+        val structuredType = structure?.get("type")?.jsonPrimitive?.content?.let { ItemType.valueOf(it) }
+        val structured = (structure?.get("fields") as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }.orEmpty()
+        val type = structuredType ?: when {
             username.isNotBlank() || password.isNotBlank() || urls.isNotEmpty() -> ItemType.LOGIN
             passkey != null -> ItemType.PASSKEY
             totp != null -> ItemType.TOTP
@@ -190,7 +237,11 @@ object KeePassFormatAdapter {
             notes = notes,
             customFields = customFields,
             createdAt = createdAt,
-            modifiedAt = modifiedAt
+            modifiedAt = modifiedAt,
+            structuredFields = structured,
+            tags = entry.tags,
+            attachments = entry.binaries.map { VaultAttachment(it.name, binary(it.hash)) },
+            history = entry.history.mapNotNull { parseEntry(it, folderPath, binary, depth + 1) }
         )
     }
 
@@ -224,7 +275,8 @@ object KeePassFormatAdapter {
         )
     }
 
-    private fun buildEntry(item: VaultItem): Entry {
+    private fun buildEntry(item: VaultItem, binaries: MutableMap<ByteString, BinaryData>, depth: Int = 0): Entry {
+        require(depth <= 1 && item.history.size <= 1000) { "Unsupported nested or excessive history" }
         val fields = linkedMapOf<String, EntryValue>()
         fields["Title"] = EntryValue.Plain(item.title.ifBlank { "Untitled" })
         if (item.username.isNotEmpty()) fields["UserName"] = EntryValue.Plain(item.username)
@@ -271,6 +323,12 @@ object KeePassFormatAdapter {
             }
         }
 
+        if(item.structuredFields.isNotEmpty() || item.type in setOf(ItemType.IDENTITY, ItemType.ADDRESS, ItemType.SSH_KEY, ItemType.WIFI, ItemType.LICENSE)) {
+            fields["RosettaPass.Structure.v1"] = EntryValue.Encrypted(EncryptedValue.fromString(buildJsonObject {
+                put("type", item.type.name)
+                putJsonObject("fields") { item.structuredFields.forEach { (key, value) -> put(key, value) } }
+            }.toString()))
+        }
         item.customFields.forEach { cf ->
             if (cf.name.isNotBlank() && cf.name !in fields) {
                 fields[cf.name] = if (cf.isHidden) {
@@ -281,7 +339,19 @@ object KeePassFormatAdapter {
             }
         }
 
-        return Entry(uuid = UUID.randomUUID(), fields = EntryFields(fields))
+        val attachments = item.attachments.map {
+            require(it.content.size <= 16 * 1024 * 1024) { "Attachment exceeds 16 MiB" }
+            val data = BinaryData.Uncompressed(true, it.content.toByteArray())
+            binaries.putIfAbsent(data.hash, data)
+            BinaryReference(data.hash, it.name)
+        }
+        require(binaries.values.sumOf { it.rawContent.size.toLong() } <= 32 * 1024 * 1024) { "Attachment total exceeds 32 MiB" }
+        val entryId = UUID.randomUUID()
+        val created = java.time.Instant.ofEpochMilli(item.createdAt.coerceAtLeast(0))
+        val modified = java.time.Instant.ofEpochMilli(item.modifiedAt.coerceAtLeast(0))
+        return Entry(uuid = entryId, fields = EntryFields(fields), tags = item.tags,
+            times = app.keemobile.kotpass.models.TimeData(created, modified, modified, modified, null),
+            binaries = attachments, history = item.history.map { buildEntry(it, binaries, depth + 1).copy(uuid = entryId) })
     }
 
     private class FolderNode(val name: String) {

@@ -96,14 +96,14 @@ object MonicaFormatAdapter {
                     recognized = true
                     jsonKinds += kind
                     val record = parseObject(data)
-                    if (record == null) collector.warn("跳过无法解析的 Monica JSON 记录")
+                    if (record == null) collector.invalidRecord()
                     else records += kind to record
                 }
                 isBackupCsv(name) -> {
                     recognized = true
                     csv += name to data.toString(Charsets.UTF_8)
                 }
-                else -> collector.warn("未转换的附件、设置、历史、回收站或其他非凭证文件")
+                else -> collector.ignoredFile(name)
             }
         }
         require(recognized) { "ZIP 中没有可识别的 Monica 备份结构" }
@@ -120,7 +120,7 @@ object MonicaFormatAdapter {
                     if (!csvRecords.add(kind to record)) return@readCsv
                     collector.add(record, kind, portable)
                 }
-            } catch (_: IllegalArgumentException) { collector.warn("跳过无法解析的 Monica CSV 文件") }
+            } catch (_: IllegalArgumentException) { collector.complete = false; collector.warn("跳过无法解析的 Monica CSV 文件") }
         }
         return collector.bundle(label, FormatId.MONICA_ZIP)
     }
@@ -129,8 +129,23 @@ object MonicaFormatAdapter {
         val items = mutableListOf<VaultItem>()
         private val counts = linkedMapOf<String, Int>()
         private val batch = UUID.randomUUID().toString()
+        private var total = 0
+        private var attachments = 0
+        private var history = 0
+        var complete = true
         fun warn(reason: String) { counts[reason] = (counts[reason] ?: 0) + 1 }
+        fun invalidRecord() { total++; warn("跳过无法解析的 Monica JSON 记录") }
+        fun ignoredFile(name: String) {
+            val segments = name.lowercase().split('/')
+            when {
+                segments.any { it in setOf("attachments", "images", "documents") } -> attachments++
+                "history" in segments -> history++
+                else -> complete = false // Unknown files can contain categories outside our model.
+            }
+            warn("未转换的附件、设置、历史、回收站或其他非凭证文件")
+        }
         fun add(record: JsonObject, kind: String, portable: Boolean) {
+            total++
             if (kind !in kinds) { warn("跳过不支持的 Monica 记录类型"); return }
             if (record.bool("isDeleted")) { warn("跳过回收站记录"); return }
             try {
@@ -141,7 +156,8 @@ object MonicaFormatAdapter {
             catch (_: Exception) { warn("跳过字段无效或无法解析的 Monica 记录") }
         }
         fun bundle(label: String, format: FormatId) = VaultBundle(label, format, items,
-            counts.map { (reason, count) -> "$reason：$count" })
+            counts.map { (reason, count) -> "$reason：$count" },
+            SourceAccounting(total, items.size, total - items.size, attachments = attachments, history = history, complete = complete))
     }
 
     private fun recordKind(name: String): String? {

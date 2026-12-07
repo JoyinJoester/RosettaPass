@@ -19,7 +19,8 @@ class InteropCorpusTest {
         )
         val output = File("build/compatibility").apply { mkdirs() }
         for (format in FormatId.entries.filter { it.canExport && it != FormatId.CXF_SYSTEM }) {
-            val result = ConversionAudit.exportVerified(rows, format, "test-master-password")
+            val result = try { ConversionAudit.exportVerified(rows, format, "test-master-password") }
+                catch (error: IllegalArgumentException) { throw IllegalArgumentException("Format ${format.name}: ${error.message}", error) }
             assertTrue(result.readableCount > 0)
             File(output, "${format.name}.${format.defaultExtension}").writeBytes(result.bytes)
         }
