@@ -27,14 +27,6 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ConverterUiTest {
     @get:Rule val compose = createAndroidComposeRule<UiTestActivity>()
-    @org.junit.Before fun portraitFixture() {
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
-            .setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
-    }
-    @org.junit.After fun restoreRotation() {
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
-            .setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
-    }
     private var dark by mutableStateOf(false)
     private var large by mutableStateOf(false)
     private var tab by mutableIntStateOf(0)
@@ -64,7 +56,8 @@ class ConverterUiTest {
             CompositionLocalProvider(LocalDensity provides Density(1.25f, if (large) 1.5f else 1f)) {
                 RosettaPassTheme(darkTheme = dark, appearance = AppearanceConfig(palette = AppPalette.OCEAN_BLUE)) {
                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
-                        Scaffold(Modifier.width(if (large) 320.dp else 400.dp).fillMaxHeight().testTag("showcase"),
+                        Scaffold(Modifier.width(if (large) 320.dp else 400.dp)
+                            .height(if (large) 640.dp else 800.dp).testTag("showcase"),
                             topBar = { RosettaTopBar(onOpenSettings = {}) }, bottomBar = { RosettaNavigation(tab, onSelectTab = { tab = it }) }) { padding ->
                             if (tab == 1) FormatsGuideScreen(Modifier.padding(padding)) else ConverterScreen(
                                 state, ui, onImportCxf = { cxfImports++ }, onPickFile = ::load,
