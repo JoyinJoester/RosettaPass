@@ -29,7 +29,7 @@ class AppearancePreviewTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 1.5f else 1f)) {
                 RosettaPassTheme(appearance = settings) {
                     Scaffold(Modifier.fillMaxSize().testTag("appearance_preview"),
-                        bottomBar = { RosettaNavigation(2, onSelectTab = {}) }) { padding ->
+                        bottomBar = { RosettaNavigation(3, onSelectTab = {}) }) { padding ->
                         SettingsScreen(settings, { settings = settings.copy(mode = it) },
                             { settings = settings.copy(palette = it) },
                             { settings = settings.copy(pureBlack = it) }, { settings = AppearanceConfig() },

@@ -70,6 +70,7 @@ import takagi.ru.rosettapass.ui.screens.ConverterScreen
 import takagi.ru.rosettapass.ui.screens.FormatsGuideScreen
 import takagi.ru.rosettapass.ui.screens.OtpQrImportScreen
 import takagi.ru.rosettapass.ui.screens.SettingsScreen
+import takagi.ru.rosettapass.ui.screens.ToolsScreen
 import takagi.ru.rosettapass.ui.theme.RosettaPassTheme
 
 class MainActivity : SessionActivity() {
@@ -270,9 +271,9 @@ private fun RosettaPassMainShell(
                     SnackbarHost(snackbarHostState, Modifier.padding(bottom = exportBarInset))
                 },
                 topBar = {
-                    if (selectedTab != 2) {
+                    if (selectedTab != 3) {
                         RosettaTopBar(
-                            onOpenSettings = { selectedTab = 2 },
+                            onOpenSettings = { selectedTab = 3 },
                             stagedCount = staging.items.size,
                             isDirty = staging.dirty
                         )
@@ -331,7 +332,17 @@ private fun RosettaPassMainShell(
                             onExportBarHeight = { exportBarHeightPx = it }
                         )
 
-                        1 -> FormatsGuideScreen()
+                        1 -> ToolsScreen(
+                            staging = staging,
+                            onPickIntoWorkbench = {
+                                pendingAppendMode = false
+                                viewModel.externalHandoff = true
+                                openDocumentLauncher.launch(arrayOf("*/*"))
+                            },
+                            onOpenWorkbench = { selectedTab = 0 }
+                        )
+
+                        2 -> FormatsGuideScreen()
 
                         else -> SettingsScreen(
                             appearance = appearance,

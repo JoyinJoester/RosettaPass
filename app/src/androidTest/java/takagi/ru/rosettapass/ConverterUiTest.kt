@@ -69,13 +69,13 @@ class ConverterUiTest {
                             snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = exportBarInset)) },
                             topBar = { RosettaTopBar(stagedCount = state.items.size, isDirty = state.dirty, onOpenSettings = {}) },
                             bottomBar = { RosettaNavigation(tab, stagedCount = state.items.size, onSelectTab = { tab = it }) }) { padding ->
-                            if (tab == 1) FormatsGuideScreen(Modifier.padding(padding)) else ConverterScreen(
+                            when (tab) { 1 -> takagi.ru.rosettapass.ui.screens.ToolsScreen(state, onPickIntoWorkbench = { load(false) }, onOpenWorkbench = { tab = 0 }, modifier = Modifier.padding(padding)); 2 -> FormatsGuideScreen(Modifier.padding(padding)); else -> ConverterScreen(
                                 state, ui, onImportCxf = { cxfImports++ }, onPickFile = ::load,
                                 onSelectImportOverride = { ui = ui.copy(selectedImportOverride = it) },
                                 onSelectTargetFormat = { ui = ui.copy(targetFormat = it) }, onOpenInspector = { inspector = true },
                                 onExportFile = { saved = FormatRegistry.exportBytes(state.selectedItems, ui.targetFormat).first },
                                 onShareFile = {}, onRefreshCxf = {}, onWipeAll = { state = StagingRepository.StagingState() },
-                                modifier = Modifier.padding(padding), onExportBarHeight = { exportBarHeightPx = it })
+                                modifier = Modifier.padding(padding), onExportBarHeight = { exportBarHeightPx = it }) }
                         }
                     }
                     if (inspector) ItemInspectorSheet(state.items, state.selectedIds, null, "", {}, {},

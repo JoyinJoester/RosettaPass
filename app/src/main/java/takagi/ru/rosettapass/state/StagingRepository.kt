@@ -52,6 +52,13 @@ object StagingRepository {
         commit(current.copy(items = current.items.map { if (it.id == item.id) item else it }, dirty = true))
     }
 
+    fun replaceItems(nextItems: List<VaultItem>) {
+        val current = _state.value
+        val survivingIds = nextItems.mapTo(linkedSetOf()) { it.id }
+        val nextSelected = current.selectedIds.intersect(survivingIds).ifEmpty { survivingIds }
+        commit(current.copy(items = nextItems, selectedIds = nextSelected, dirty = true))
+    }
+
     fun group(ids: Set<String>, folder: String) {
         val current = _state.value
         commit(current.copy(items = current.items.map { if (it.id in ids) it.copy(folder = folder) else it }, dirty = true))

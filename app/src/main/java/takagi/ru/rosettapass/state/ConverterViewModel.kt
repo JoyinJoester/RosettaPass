@@ -792,9 +792,17 @@ class ConverterViewModel : ViewModel() {
     }
 
     fun chooseAllMerges(choice: MergeChoice) {
-        if (choice in setOf(MergeChoice.REPLACE, MergeChoice.MERGE)) return
+        if (choice == MergeChoice.MERGE) return
         val plan = _ui.value.pendingMerge ?: return
-        _ui.update { it.copy(mergeChoices = plan.conflicts.associate { conflict -> conflict.incomingIndex to choice }) }
+        _ui.update { state ->
+            val updated = state.mergeChoices.toMutableMap()
+            plan.conflicts.forEach { conflict ->
+                if (choice != MergeChoice.REPLACE || conflict.canReplace) {
+                    updated[conflict.incomingIndex] = choice
+                }
+            }
+            state.copy(mergeChoices = updated)
+        }
     }
 
     fun confirmMerge(context: Context) {

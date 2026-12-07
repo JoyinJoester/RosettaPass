@@ -5,6 +5,7 @@
 
     <!-- Navigation -->
     <string name="nav_convert">Convert</string>
+    <string name="nav_tools">Tools</string>
     <string name="nav_formats">Formats</string>
 
     <!-- Theme -->

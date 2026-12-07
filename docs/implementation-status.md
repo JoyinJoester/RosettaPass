@@ -44,9 +44,14 @@
 
 随后根据反馈进一步大幅精简了首页、已导入工作台、格式页与设置页的信息密度（去除冗余标语、嵌套卡片、重复计数、长段副标题与多余筛选条），并在“隐私与会话安全”新增默认开启、可即时开关的“防截屏保护”开关（动态控制 `FLAG_SECURE`，无需重启，已补 `StartupTest.screenshotProtectionToggleUpdatesSecureFlagLive` 实测验证）。
 
-本机最终测试签名 APK：6,769,243 字节（6.46 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
-没有网络及存储权限，v2/v3 签名。SHA256：`ce3d1559ee9c1ff773d6cd6d22291842c42964dae7ac353e35aa9191731661f7`。
-在专用 MuMu 上完成 `StartupTest` / `OtpWorkspaceUiTest` / `ConverterUiTest` / `AppearancePreviewTest`（10/10）与 R8 release 定向工作流回归（4/4），冷启动耗时约 377ms，logcat 无 RosettaPass 崩溃或 ANR。
+随后围绕“MonicaPass 离线辅助工具”定位完成二次精简与功能扩展：
+- 重构「查看并勾选」：单行搜索框、类型不足两种时自动隐藏类型筛选条、合并批量操作进单行轻量栏与溢出菜单、无编辑记录时隐藏撤销按钮、去除无意义的密码掩码胶囊与每行底栏，列表单屏可见条数大幅提升。
+- 重构「重复与冲突」：去除重复文件名与免责段落、新增安全的一键「全部替换」全局策略、以 1 排 4 选 1 M3E 连接式分段条取代两排大药丸、替换内部字段术语并加大列表底部留白避免被确认按钮遮挡。
+- 底部 Dock 新增第 2 个 Tab「工具」：提供离线「重复项清理」「备份差异对比」「备份校验与重加密」「导入前体检」四项 MonicaPass 互补工具（均纯内存运行，支持撤销与一键带入工作台导出），补齐 `VaultToolsEngineTest` JVM 单测。
+
+本机最终测试签名 APK：6,785,627 字节（6.47 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
+没有网络及存储权限，v2/v3 签名。SHA256：`5b6a2bfd650d0a4b3f9a1c9a01d3d41fad6e1bfdc72c50022ad361714723dd84`。
+在专用 MuMu 上完成 `StartupTest` / `OtpWorkspaceUiTest` / `ConverterUiTest` / `AppearancePreviewTest`（10/10）与 R8 release 定向工作流回归（含新界面编辑/撤销与选择字段合并 4/4），冷启动耗时约 300ms，logcat 无 RosettaPass 崩溃或 ANR。
 
 此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 

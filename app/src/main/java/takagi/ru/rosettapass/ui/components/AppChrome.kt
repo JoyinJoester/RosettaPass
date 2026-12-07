@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -186,8 +187,9 @@ fun RosettaNavigation(
     ) {
         val navItems = listOf(
             Triple(0, Icons.Rounded.SwapHoriz, R.string.nav_convert),
-            Triple(1, Icons.Rounded.GridView, R.string.nav_formats),
-            Triple(2, Icons.Rounded.Tune, R.string.nav_settings)
+            Triple(1, Icons.Rounded.Build, R.string.nav_tools),
+            Triple(2, Icons.Rounded.GridView, R.string.nav_formats),
+            Triple(3, Icons.Rounded.Tune, R.string.nav_settings)
         )
         navItems.forEach { (index, icon, labelRes) ->
             val selected = selectedTab == index

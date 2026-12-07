@@ -37,7 +37,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,6 +71,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +88,7 @@ import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.VaultItem
 import takagi.ru.rosettapass.state.ImportMergePlan
 import takagi.ru.rosettapass.state.MergeChoice
+import takagi.ru.rosettapass.state.VaultToolsEngine
 import takagi.ru.rosettapass.ui.icons.rounded.Visibility
 import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
@@ -448,7 +453,11 @@ fun ImportMergeReview(
     onChoose: (Int, MergeChoice) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    onChooseAll: (MergeChoice) -> Unit = { choice -> plan.conflicts.forEach { onChoose(it.incomingIndex, choice) } },
+    onChooseAll: (MergeChoice) -> Unit = { choice ->
+        plan.conflicts.forEach {
+            if (choice != MergeChoice.REPLACE || it.canReplace) onChoose(it.incomingIndex, choice)
+        }
+    },
     fields: Map<Int, Set<String>> = emptyMap(),
     onField: (Int, String) -> Unit = { _, _ -> }
 ) {
@@ -456,11 +465,15 @@ fun ImportMergeReview(
     var unresolved by rememberSaveable { mutableStateOf(false) }
     val resolvedCount = plan.conflicts.count { it.incomingIndex in choices }
     val allResolved = resolvedCount == plan.conflicts.size
+    val anyReplaceable = remember(plan) { plan.conflicts.any { it.canReplace } }
     val resolvedProgress by animateFloatAsState(
         targetValue = if (plan.conflicts.isNotEmpty()) resolvedCount.toFloat() / plan.conflicts.size else 1f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "mergeProgress"
     )
+    val visibleConflicts = remember(plan, choices, unresolved) {
+        plan.conflicts.filter { !unresolved || it.incomingIndex !in choices }
+    }
 
     ReviewPage(
         title = if (zh) "重复与冲突" else "Duplicates and conflicts",
@@ -490,20 +503,20 @@ fun ImportMergeReview(
                 modifier = Modifier
                     .widthIn(max = 760.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "header") {
                     Surface(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -511,52 +524,46 @@ fun ImportMergeReview(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = plan.bundle.sourceLabel,
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    text = if (zh) "已处理 $resolvedCount / ${plan.conflicts.size}"
+                                    else "Resolved $resolvedCount / ${plan.conflicts.size}",
+                                    style = MaterialTheme.typography.titleSmallEmphasized
                                 )
-                                MetaPill(
-                                    text = "$resolvedCount/${plan.conflicts.size}",
-                                    mono = true,
-                                    containerColor = if (allResolved) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = if (allResolved) MaterialTheme.colorScheme.onSecondaryContainer
-                                    else MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            }
-                            LinearWavyProgressIndicator(
-                                progress = { resolvedProgress },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = if (zh) "发现 ${plan.conflicts.size} 条重复或疑似相同账号。确认前暂存数据不会改变，返回取消本次导入。"
-                                else "Found ${plan.conflicts.size} duplicate or matching records. Nothing changes until confirmation; back cancels this import.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
                                 FilterChip(
                                     selected = unresolved,
                                     onClick = { unresolved = !unresolved },
                                     label = { Text(if (zh) "仅看未处理" else "Unresolved only") },
                                     shape = CircleShape
                                 )
+                            }
+                            LinearWavyProgressIndicator(
+                                progress = { resolvedProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            // One-tap batch strategies for large imports (100+ conflicts)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 FilledTonalButton(
                                     onClick = { onChooseAll(MergeChoice.SKIP) },
                                     shapes = ButtonDefaults.shapes(),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Text(if (zh) "全部跳过" else "Skip all", style = MaterialTheme.typography.labelMediumEmphasized)
+                                }
+                                if (anyReplaceable) {
+                                    FilledTonalButton(
+                                        onClick = { onChooseAll(MergeChoice.REPLACE) },
+                                        shapes = ButtonDefaults.shapes(),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(if (zh) "全部替换" else "Replace all", style = MaterialTheme.typography.labelMediumEmphasized)
+                                    }
                                 }
                                 FilledTonalButton(
                                     onClick = { onChooseAll(MergeChoice.KEEP_BOTH) },
                                     shapes = ButtonDefaults.shapes(),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Text(if (zh) "全部保留两条" else "Keep all copies", style = MaterialTheme.typography.labelMediumEmphasized)
                                 }
@@ -565,10 +572,7 @@ fun ImportMergeReview(
                     }
                 }
 
-                items(
-                    plan.conflicts.filter { !unresolved || it.incomingIndex !in choices },
-                    key = { it.incomingIndex }
-                ) { conflict ->
+                items(visibleConflicts, key = { it.incomingIndex }) { conflict ->
                     var details by rememberSaveable(conflict.incomingIndex) { mutableStateOf(false) }
                     val chosen = choices[conflict.incomingIndex]
                     val chevronRotation by animateFloatAsState(
@@ -576,9 +580,24 @@ fun ImportMergeReview(
                         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                         label = "conflictChevron"
                     )
+                    val friendlyDiff = remember(conflict, zh) {
+                        if (conflict.identical) {
+                            if (zh) "内容完全相同" else "Identical"
+                        } else {
+                            val names = conflict.changedFields.map { VaultToolsEngine.friendlyFieldName(it, zh) }.distinct()
+                            val shown = names.take(3).joinToString("、")
+                            val extra = if (names.size > 3) " +${names.size - 3}" else ""
+                            (if (zh) "差异：" else "Changed: ") + shown + extra
+                        }
+                    }
+                    val accountHint = remember(conflict.incoming) {
+                        conflict.incoming.username.ifBlank {
+                            conflict.incoming.urls.firstOrNull()?.let(VaultToolsEngine::normalizeHost).orEmpty()
+                        }
+                    }
 
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = if (chosen != null) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)) else null
                     ) {
@@ -586,90 +605,101 @@ fun ImportMergeReview(
                             Modifier
                                 .fillMaxWidth()
                                 .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
-                                .padding(18.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            // Tapping the header expands/collapses side-by-side comparison
                             Row(
-                                Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { details = !details }
+                                    .padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = conflict.incoming.title.ifBlank { if (zh) "无标题" else "Untitled" },
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                MetaPill(
-                                    text = if (chosen != null) {
-                                        if (zh) "已选择" else "Set"
-                                    } else {
-                                        if (zh) "待处理" else "Pending"
-                                    },
-                                    containerColor = if (chosen != null) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = if (chosen != null) MaterialTheme.colorScheme.onSecondaryContainer
-                                    else MaterialTheme.colorScheme.onTertiaryContainer
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = conflict.incoming.title.ifBlank { if (zh) "无标题" else "Untitled" },
+                                        style = MaterialTheme.typography.titleSmallEmphasized,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = buildList {
+                                        if (accountHint.isNotBlank()) add(accountHint)
+                                        add(friendlyDiff)
+                                    }.joinToString(" · ")
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    Icons.Rounded.ArrowDropDown,
+                                    contentDescription = if (zh) "查看新旧记录" else "Compare records",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation }
                                 )
                             }
-
-                            Text(
-                                text = if (conflict.identical) {
-                                    if (zh) "凭证内容相同" else "Same credential content"
-                                } else {
-                                    (if (zh) "不同字段：" else "Changed fields: ") +
-                                        conflict.changedFields.joinToString { ConversionAudit.fieldName(it, zh) }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
 
                             if (!conflict.canReplace) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer
-                                ) {
-                                    Row(
-                                        Modifier.padding(12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Info,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        Text(
-                                            text = if (zh) "匹配到多条记录，请跳过或保留两条，避免覆盖错误账号。"
-                                            else "Multiple matches. Skip or keep both to avoid replacing the wrong record.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (zh) "匹配到多条已有记录，请选「跳过」或「保留」"
+                                    else "Matches multiple records; choose Skip or Keep.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
 
-                            // Expressive morphing ToggleButtons for merge conflict choices
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            // Compact 1-row 4-way M3 Expressive connected decision bar
+                            val orderedChoices = listOf(
+                                MergeChoice.SKIP,
+                                MergeChoice.REPLACE,
+                                MergeChoice.KEEP_BOTH,
+                                MergeChoice.MERGE
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                             ) {
-                                MergeChoice.entries.forEach { choice ->
+                                orderedChoices.forEachIndexed { idx, choice ->
+                                    val shortLabel = when (choice) {
+                                        MergeChoice.SKIP -> if (zh) "跳过" else "Skip"
+                                        MergeChoice.REPLACE -> if (zh) "替换" else "Replace"
+                                        MergeChoice.KEEP_BOTH -> if (zh) "保留" else "Keep"
+                                        MergeChoice.MERGE -> if (zh) "合并" else "Merge"
+                                    }
+                                    val accessibleLabel = when (choice) {
+                                        MergeChoice.SKIP -> if (zh) "跳过新记录" else "Skip incoming"
+                                        MergeChoice.REPLACE -> if (zh) "用新记录替换" else "Replace existing"
+                                        MergeChoice.KEEP_BOTH -> if (zh) "保留两条" else "Keep both"
+                                        MergeChoice.MERGE -> if (zh) "选择字段合并" else "Merge fields"
+                                    }
                                     ToggleButton(
                                         checked = chosen == choice,
                                         onCheckedChange = { onChoose(conflict.incomingIndex, choice) },
                                         enabled = choice !in setOf(MergeChoice.REPLACE, MergeChoice.MERGE) || conflict.canReplace,
-                                        modifier = Modifier.testTag("merge_${conflict.incomingIndex}_${choice.name}")
+                                        shapes = when (idx) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            orderedChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("merge_${conflict.incomingIndex}_${choice.name}")
+                                            .semantics { contentDescription = accessibleLabel }
                                     ) {
                                         Text(
-                                            when (choice) {
-                                                MergeChoice.SKIP -> if (zh) "跳过新记录" else "Skip incoming"
-                                                MergeChoice.KEEP_BOTH -> if (zh) "保留两条" else "Keep both"
-                                                MergeChoice.REPLACE -> if (zh) "用新记录替换" else "Replace existing"
-                                                MergeChoice.MERGE -> if (zh) "选择字段合并" else "Merge fields"
-                                            }
+                                            text = shortLabel,
+                                            style = MaterialTheme.typography.labelMediumEmphasized,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -677,62 +707,46 @@ fun ImportMergeReview(
 
                             AnimatedVisibility(visible = chosen == MergeChoice.MERGE) {
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainer
                                 ) {
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = if (zh) "勾选采用新值的字段；未勾选保持原值。"
-                                            else "Select fields to take from incoming; unchecked fields keep the original value.",
+                                            text = if (zh) "勾选采用新值的字段："
+                                            else "Select fields to take from incoming:",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(bottom = 4.dp)
+                                            modifier = Modifier.padding(bottom = 2.dp)
                                         )
                                         conflict.changedFields.forEach { key ->
                                             val checked = key in fields[conflict.incomingIndex].orEmpty()
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clip(RoundedCornerShape(10.dp))
                                                     .toggleable(
                                                         value = checked,
                                                         role = Role.Checkbox,
                                                         onValueChange = { onField(conflict.incomingIndex, key) }
                                                     )
-                                                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Checkbox(checked = checked, onCheckedChange = null)
                                                 Text(
-                                                    text = ConversionAudit.fieldName(key, zh),
+                                                    text = VaultToolsEngine.friendlyFieldName(key, zh),
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
                                             }
                                         }
                                     }
                                 }
-                            }
-
-                            TextButton(
-                                onClick = { details = !details },
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .graphicsLayer { rotationZ = chevronRotation }
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (zh) "查看新旧记录" else "Compare records")
                             }
 
                             AnimatedVisibility(visible = details) {

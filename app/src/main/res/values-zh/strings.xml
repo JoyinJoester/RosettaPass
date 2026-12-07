@@ -5,6 +5,7 @@
 
     <!-- Navigation -->
     <string name="nav_convert">转换</string>
+    <string name="nav_tools">工具</string>
     <string name="nav_formats">格式</string>
 
     <!-- Theme -->

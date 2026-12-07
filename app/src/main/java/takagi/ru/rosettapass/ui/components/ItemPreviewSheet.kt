@@ -1,8 +1,10 @@
 package takagi.ru.rosettapass.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -27,22 +28,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -61,16 +62,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import takagi.ru.rosettapass.R
 import takagi.ru.rosettapass.model.ItemType
 import takagi.ru.rosettapass.model.VaultItem
 import takagi.ru.rosettapass.state.StagingRepository
+import takagi.ru.rosettapass.state.VaultToolsEngine
 import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
-import takagi.ru.rosettapass.ui.icons.rounded.Visibility
-import takagi.ru.rosettapass.ui.icons.rounded.VisibilityOff
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -92,11 +91,35 @@ fun ItemInspectorSheet(
     var tags by remember { mutableStateOf("") }
     var grouping by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf("") }
+    var moreMenu by remember { mutableStateOf(false) }
     val canUndo by StagingRepository.canUndo.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val existingFolders = remember(items) {
         items.mapNotNull { it.folder.trim().takeIf(String::isNotEmpty) }.distinct().sorted()
+    }
+
+    val typeCounts = remember(items) {
+        val candidates = listOf(
+            ItemType.LOGIN to R.string.type_login,
+            ItemType.PASSKEY to R.string.type_passkey,
+            ItemType.TOTP to R.string.type_totp,
+            ItemType.NOTE to R.string.type_note,
+            ItemType.CARD to R.string.type_card,
+            ItemType.IDENTITY to R.string.type_identity,
+            ItemType.ADDRESS to R.string.type_address,
+            ItemType.SSH_KEY to R.string.type_ssh,
+            ItemType.WIFI to R.string.type_wifi,
+            ItemType.LICENSE to R.string.type_license
+        )
+        candidates.mapNotNull { (type, labelRes) ->
+            val count = when (type) {
+                ItemType.PASSKEY -> items.count { it.type == ItemType.PASSKEY || it.passkey != null }
+                ItemType.TOTP -> items.count { it.type == ItemType.TOTP || it.totp != null }
+                else -> items.count { it.type == type }
+            }
+            if (count > 0) Triple(type, labelRes, count) else null
+        }
     }
 
     val filtered = remember(items, activeTypeFilter, searchQuery) {
@@ -119,94 +142,82 @@ fun ItemInspectorSheet(
         }
     }
 
+    val visibleIds = remember(filtered) { filtered.map { it.id }.toSet() }
+    val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         contentWindowInsets = { WindowInsets.safeDrawing }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.9f)
+                .fillMaxHeight(0.92f)
                 .imePadding()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp)
         ) {
+            // Compact Header: title + count + optional Undo icon (only shown after edits)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = stringResource(R.string.action_inspect_items),
-                        style = MaterialTheme.typography.headlineSmallEmphasized
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.selected_summary, selectedIds.size, items.size),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                FilledTonalButton(
-                    onClick = { StagingRepository.undo() },
-                    enabled = canUndo,
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (zh) "撤销上次修改" else "Undo last change",
-                        style = MaterialTheme.typography.labelMediumEmphasized
-                    )
+                AnimatedVisibility(visible = canUndo) {
+                    IconButton(
+                        onClick = { StagingRepository.undo() },
+                        shapes = IconButtonDefaults.shapes()
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = if (zh) "撤销上次修改" else "Undo last change",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
+            // Clean single-line search bar
             ExpressiveSearchBar(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = stringResource(R.string.search_items_hint)
+                placeholder = if (zh) "搜索标题、账号或网址" else "Search title, account, or URL"
             )
 
-            Spacer(Modifier.height(10.dp))
-
-            // Type filter strip
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = activeTypeFilter == null,
-                        onClick = { onTypeFilterChange(null) },
-                        label = { Text("${stringResource(R.string.type_all)} (${items.size})") },
-                        shape = CircleShape
-                    )
-                }
-                val filterChips = listOf(
-                    ItemType.LOGIN to R.string.type_login,
-                    ItemType.PASSKEY to R.string.type_passkey,
-                    ItemType.TOTP to R.string.type_totp,
-                    ItemType.NOTE to R.string.type_note,
-                    ItemType.CARD to R.string.type_card,
-                    ItemType.IDENTITY to R.string.type_identity,
-                    ItemType.ADDRESS to R.string.type_address,
-                    ItemType.SSH_KEY to R.string.type_ssh,
-                    ItemType.WIFI to R.string.type_wifi,
-                    ItemType.LICENSE to R.string.type_license
-                )
-                items(filterChips) { (type, labelRes) ->
-                    val count = when (type) {
-                        ItemType.PASSKEY -> items.count { it.type == ItemType.PASSKEY || it.passkey != null }
-                        ItemType.TOTP -> items.count { it.type == ItemType.TOTP || it.totp != null }
-                        else -> items.count { it.type == type }
+            // Only show type filter chips when there are 2+ distinct types (no redundant filter wall!)
+            if (typeCounts.size > 1 || activeTypeFilter != null) {
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = activeTypeFilter == null,
+                            onClick = { onTypeFilterChange(null) },
+                            label = { Text("${stringResource(R.string.type_all)} (${items.size})") },
+                            shape = CircleShape
+                        )
                     }
-                    if (count > 0) {
+                    items(typeCounts, key = { it.first.name }) { (type, labelRes, count) ->
                         FilterChip(
                             selected = activeTypeFilter == type,
                             onClick = { onTypeFilterChange(if (activeTypeFilter == type) null else type) },
-                            leadingIcon = { Icon(type.icon(), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(type.icon(), contentDescription = null, modifier = Modifier.size(15.dp)) },
                             label = { Text("${stringResource(labelRes)} ($count)") },
                             shape = CircleShape
                         )
@@ -214,66 +225,96 @@ fun ItemInspectorSheet(
                 }
             }
 
-            // Batch actions strip
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(vertical = 6.dp)
+            // Single ultra-clean action bar: Select/Clear visible + overflow menu for Invert / Tag / Folder
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                item {
-                    AssistChip(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TextButton(
                         onClick = {
-                            if (filtered.size == items.size) onSelectAll()
-                            else StagingRepository.setSelection(selectedIds + filtered.map { it.id })
+                            if (allVisibleSelected) {
+                                if (filtered.size == items.size) onDeselectAll()
+                                else StagingRepository.setSelection(selectedIds - visibleIds)
+                            } else {
+                                if (filtered.size == items.size) onSelectAll()
+                                else StagingRepository.setSelection(selectedIds + visibleIds)
+                            }
                         },
-                        label = { Text(if (zh) "选中筛选结果" else "Select visible") },
-                        shape = CircleShape
-                    )
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (allVisibleSelected) {
+                                if (zh) "取消筛选结果" else "Clear visible"
+                            } else {
+                                if (zh) "选中筛选结果" else "Select visible"
+                            },
+                            style = MaterialTheme.typography.labelLargeEmphasized
+                        )
+                    }
+                    if (!allVisibleSelected && selectedIds.any { it in visibleIds }) {
+                        TextButton(
+                            onClick = {
+                                if (filtered.size == items.size) onDeselectAll()
+                                else StagingRepository.setSelection(selectedIds - visibleIds)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (zh) "取消筛选结果" else "Clear visible",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
                 }
-                item {
-                    AssistChip(
-                        onClick = {
-                            if (filtered.size == items.size) onDeselectAll()
-                            else StagingRepository.setSelection(selectedIds - filtered.map { it.id }.toSet())
-                        },
-                        label = { Text(if (zh) "取消筛选结果" else "Clear visible") },
-                        shape = CircleShape
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = {
-                            val visible = filtered.map { it.id }.toSet()
-                            StagingRepository.setSelection((selectedIds - visible) + (visible - selectedIds))
-                        },
-                        label = { Text(if (zh) "反选筛选结果" else "Invert visible") },
-                        shape = CircleShape
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = { tagging = true },
-                        enabled = selectedIds.isNotEmpty(),
-                        leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
-                        label = { Text(if (zh) "添加标签" else "Add tags") },
-                        shape = CircleShape
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = { grouping = true },
-                        enabled = selectedIds.isNotEmpty(),
-                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(16.dp)) },
-                        label = { Text(if (zh) "批量分组" else "Move selected") },
-                        shape = CircleShape
-                    )
+
+                Box {
+                    IconButton(
+                        onClick = { moreMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = if (zh) "更多批量操作" else "More batch actions",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (zh) "反选筛选结果" else "Invert visible") },
+                            onClick = {
+                                moreMenu = false
+                                StagingRepository.setSelection((selectedIds - visibleIds) + (visibleIds - selectedIds))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (zh) "添加标签" else "Add tags") },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                            enabled = selectedIds.isNotEmpty(),
+                            onClick = { moreMenu = false; tagging = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (zh) "批量分组" else "Move selected") },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp)) },
+                            enabled = selectedIds.isNotEmpty(),
+                            onClick = { moreMenu = false; grouping = true }
+                        )
+                    }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Spacer(Modifier.height(6.dp))
 
+            // High-clarity scannable list (6-7 items visible per screen!)
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 28.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -307,7 +348,7 @@ fun ItemInspectorSheet(
     if (tagging) {
         AlertDialog(
             onDismissRequest = { tagging = false },
-            shape = RoundedCornerShape(32.dp),
+            shape = RoundedCornerShape(28.dp),
             title = { Text(if (zh) "添加标签" else "Add tags") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,7 +389,7 @@ fun ItemInspectorSheet(
     if (grouping) {
         AlertDialog(
             onDismissRequest = { grouping = false },
-            shape = RoundedCornerShape(32.dp),
+            shape = RoundedCornerShape(28.dp),
             title = { Text(if (zh) "批量分组" else "Move selected") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -400,7 +441,7 @@ fun ItemInspectorSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun InspectableVaultRow(
     item: VaultItem,
@@ -409,217 +450,106 @@ private fun InspectableVaultRow(
     onToggle: () -> Unit,
     onEdit: () -> Unit
 ) {
-    var revealed by remember(item.id) { mutableStateOf(false) }
-    val hasSecret = item.password.isNotEmpty() || item.totp != null || (item.card != null && item.card.number.isNotBlank())
-
-    // Expressive corner + color morph when item is selected/unselected
     val corner by animateDpAsState(
-        targetValue = if (selected) 26.dp else 18.dp,
+        targetValue = if (selected) 20.dp else 14.dp,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "itemSelectCorner"
     )
     val bg by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "itemSelectBg"
     )
+
+    val host = remember(item.urls, item.passkey) {
+        item.passkey?.rpId ?: item.urls.firstOrNull()?.let(VaultToolsEngine::normalizeHost).orEmpty()
+    }
+    val subline = remember(item.username, host, item.folder) {
+        buildList {
+            if (item.username.isNotBlank()) add(item.username)
+            if (host.isNotBlank() && !host.equals(item.title.trim(), ignoreCase = true)) add(host)
+            if (item.folder.isNotBlank()) add(item.folder)
+        }.joinToString(" · ")
+    }
+    val extras = remember(item.passkey, item.totp, item.attachments) {
+        buildList {
+            if (item.passkey != null) add("Passkey")
+            if (item.totp != null) add("2FA")
+            if (item.attachments.isNotEmpty()) add(if (zh) "附件${item.attachments.size}" else "${item.attachments.size}F")
+        }.joinToString(" · ")
+    }
 
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(corner),
         color = bg
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggle() }
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Checkbox(
-                    checked = selected,
-                    onCheckedChange = { onToggle() }
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ExpressiveShapeIcon(
-                            icon = item.type.icon(),
-                            restingShape = item.type.restingPolygon(),
-                            activeShape = MaterialShapes.Circle,
-                            active = selected,
-                            containerColor = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.primary,
-                            size = 28.dp
-                        )
-                        Text(
-                            text = item.title.ifBlank { if (zh) "无标题" else "Untitled" },
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (item.favorite) {
-                            Icon(
-                                Icons.Rounded.Star,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                    }
-
-                    val subline = buildString {
-                        if (item.username.isNotBlank()) append(item.username)
-                        val host = item.passkey?.rpId ?: item.urls.firstOrNull()
-                        if (!host.isNullOrBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append(host)
-                        }
-                    }
-                    if (subline.isNotBlank()) {
-                        Text(
-                            text = subline,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (item.folder.isNotBlank()) {
-                            MetaPill(
-                                text = item.folder,
-                                icon = Icons.Rounded.FolderOpen,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (item.password.isNotEmpty()) {
-                            MiniTag(if (revealed) item.password else "••••••••", mono = true)
-                        }
-                        if (item.passkey != null) {
-                            MiniTag("Passkey · ${algoLabel(item.passkey.algorithm)}", mono = true)
-                        }
-                        if (item.totp != null) {
-                            MiniTag(
-                                if (revealed) "OTP: ${item.totp.secret}" else "2FA · ${item.totp.otpType.name}",
-                                mono = revealed
-                            )
-                        }
-                        if (item.card != null && item.card.number.isNotBlank()) {
-                            val last4 = item.card.number.takeLast(4)
-                            MiniTag(if (revealed) item.card.number else "•••• $last4", mono = true)
-                        }
-                        item.tags.take(3).forEach { tag ->
-                            MetaPill(
-                                text = "#$tag",
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (item.tags.size > 3) {
-                            MetaPill(text = "+${item.tags.size - 3}", mono = true)
-                        }
-                        if (item.attachments.isNotEmpty()) {
-                            MetaPill(
-                                text = if (zh) "附件 ${item.attachments.size}" else "${item.attachments.size} file(s)",
-                                mono = true,
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                        if (item.history.isNotEmpty()) {
-                            MetaPill(
-                                text = if (zh) "历史 ${item.history.size}" else "${item.history.size} rev",
-                                mono = true
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 42.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (hasSecret) {
-                    IconButton(
-                        onClick = { revealed = !revealed },
-                        shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = stringResource(if (revealed) R.string.hide_secret else R.string.reveal_secret),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                }
-                FilledTonalButton(
-                    onClick = onEdit,
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 34.dp)
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (zh) "编辑" else "Edit",
-                        style = MaterialTheme.typography.labelMediumEmphasized
+                        text = item.title.ifBlank { host.ifBlank { if (zh) "无标题" else "Untitled" } },
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (item.favorite) {
+                        Icon(
+                            Icons.Rounded.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (extras.isNotEmpty()) {
+                        Text(
+                            text = extras,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (subline.isNotBlank()) {
+                    Text(
+                        text = subline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+            IconButton(
+                onClick = onEdit,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Edit,
+                    contentDescription = if (zh) "编辑" else "Edit",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
-}
-
-@Composable
-private fun MiniTag(text: String, mono: Boolean = false) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.SansSerif
-            ),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-        )
-    }
-}
-
-private fun algoLabel(coseAlg: Int): String = when (coseAlg) {
-    -7 -> "ES256"
-    -257 -> "RS256"
-    -37 -> "PS256"
-    -8 -> "EdDSA"
-    else -> "COSE($coseAlg)"
 }
