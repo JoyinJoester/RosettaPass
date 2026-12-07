@@ -3,6 +3,7 @@ package takagi.ru.rosettapass.state
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -231,6 +232,138 @@ object EmergencyKitPdfGenerator {
             }
 
             doc.finishPage(currentPage)
+            val out = ByteArrayOutputStream()
+            doc.writeTo(out)
+            return out.toByteArray()
+        } finally {
+            doc.close()
+        }
+    }
+
+
+    /**
+     * Generates a printable A4 sheet of cut-out Shamir M-of-N recovery share cards.
+     * Each card has dashed cut borders, a scannable QR code, wrapped monospace fallback text,
+     * and a handwritten custodian/location line.
+     */
+    fun generateShamirCardsPdf(
+        shares: List<ShamirShare>,
+        label: String,
+        zh: Boolean
+    ): ByteArray {
+        require(shares.isNotEmpty()) { "Shares cannot be empty" }
+        val doc = PdfDocument()
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(18, 28, 45)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(21, 101, 192)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(55, 65, 81)
+            textSize = 9f
+            typeface = Typeface.SANS_SERIF
+        }
+        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 8.5f
+            typeface = Typeface.MONOSPACE
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 8f
+            typeface = Typeface.SANS_SERIF
+        }
+        val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(148, 163, 184)
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+        }
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(203, 213, 225)
+            strokeWidth = 0.8f
+            style = Paint.Style.STROKE
+        }
+        val boxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(248, 250, 252)
+            style = Paint.Style.FILL
+        }
+
+        val cardsPerPage = 3
+        val cardGap = 16f
+        val cardH = (PAGE_H - MARGIN * 2 - 24f - cardGap * (cardsPerPage - 1)) / cardsPerPage
+        val qrSize = 148f
+        val cleanLabel = label.trim()
+
+        try {
+            shares.chunked(cardsPerPage).forEachIndexed { pageIdx, pageShares ->
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx + 1).create())
+                val canvas = page.canvas
+                canvas.drawColor(Color.WHITE)
+
+                val footer = if (zh) "RosettaPass 门限分片卡 · 沿虚线裁剪后分别存放于不同安全位置 · 第 ${pageIdx + 1} 页"
+                else "RosettaPass Secret Share Cards · Cut along dashed lines & store separately · Page ${pageIdx + 1}"
+                canvas.drawText(footer, MARGIN, PAGE_H - 18f, mutedPaint)
+
+                pageShares.forEachIndexed { idx, share ->
+                    val top = MARGIN + idx * (cardH + cardGap)
+                    val cardRect = RectF(MARGIN, top, PAGE_W - MARGIN, top + cardH)
+                    canvas.drawRoundRect(cardRect, 10f, 10f, boxFill)
+                    canvas.drawRoundRect(cardRect, 10f, 10f, dashedPaint)
+
+                    // Left side: scannable QR code
+                    val qrLeft = MARGIN + 14f
+                    val qrTop = top + (cardH - qrSize) / 2f
+                    val bmp = generateQrBitmap(share.token, 320)
+                    if (bmp != null) {
+                        val dst = RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize)
+                        canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, null)
+                        bmp.recycle()
+                    }
+
+                    // Right side: metadata + wrapped backup string + custodian line
+                    val textX = qrLeft + qrSize + 18f
+                    val maxChars = 42
+                    var ty = top + 28f
+
+                    val heading = if (zh) "门限分片  #${share.index} / ${share.total}"
+                    else "Secret Share  #${share.index} / ${share.total}"
+                    canvas.drawText(heading, textX, ty, titlePaint)
+                    ty += 16f
+
+                    if (cleanLabel.isNotEmpty()) {
+                        canvas.drawText(truncate(cleanLabel, 34), textX, ty, accentPaint)
+                        ty += 15f
+                    }
+
+                    val rule = if (zh) "任凑 ${share.threshold} 份离线还原 · 单份不泄露信息 · $dateStr"
+                    else "Need any ${share.threshold} to restore · 0-bit leak alone · $dateStr"
+                    canvas.drawText(rule, textX, ty, bodyPaint)
+                    ty += 18f
+
+                    canvas.drawText(if (zh) "备用文本（扫码或手动录入）：" else "Fallback text (scan or type):", textX, ty, mutedPaint)
+                    ty += 13f
+
+                    share.token.chunked(maxChars).take(6).forEach { chunk ->
+                        canvas.drawText(chunk, textX, ty, monoPaint)
+                        ty += 12f
+                    }
+
+                    val noteY = top + cardH - 18f
+                    canvas.drawText(if (zh) "保管位置 / 备注：" else "Stored at / Note:", textX, noteY - 4f, mutedPaint)
+                    canvas.drawLine(textX + 78f, noteY - 2f, PAGE_W - MARGIN - 16f, noteY - 2f, linePaint)
+                }
+
+                doc.finishPage(page)
+            }
+
             val out = ByteArrayOutputStream()
             doc.writeTo(out)
             return out.toByteArray()

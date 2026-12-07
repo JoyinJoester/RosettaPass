@@ -140,4 +140,24 @@ class VaultToolsEngineTest {
         assertEquals(2, VaultToolsEngine.filterByFolder(items, "Work").size)
         assertEquals(2, VaultToolsEngine.filterByTag(items, "old").size)
     }
+
+    @Test
+    fun mergeCopyIntoAndLosslessMergePreserveOldOnlyEntries() {
+        val old1 = VaultItem(id = "o1", type = ItemType.LOGIN, title = "GitHub", username = "u", password = "old", urls = listOf("https://github.com"))
+        val oldOnly = VaultItem(id = "o2", type = ItemType.LOGIN, title = "LegacyBank", username = "u", password = "p", urls = listOf("https://bank.invalid"), folder = "")
+        val new1 = old1.copy(id = "n1", password = "updated")
+        val newOnly = VaultItem(id = "n3", type = ItemType.LOGIN, title = "Monica", username = "u", password = "p", urls = listOf("https://monica.invalid"), folder = "Core")
+
+        val merged = VaultToolsEngine.mergeLossless(listOf(old1, oldOnly), listOf(new1, newOnly))
+        assertEquals(3, merged.size)
+        assertEquals("updated", merged.first { it.title == "GitHub" }.password)
+        assertTrue(merged.any { it.title == "LegacyBank" })
+        assertTrue(merged.any { it.title == "Monica" })
+
+        val copied = VaultToolsEngine.mergeCopyInto(listOf(new1), listOf(old1.copy(password = "restored"), oldOnly))
+        assertEquals(2, copied.size)
+        assertEquals("restored", copied.first { it.title == "GitHub" }.password)
+
+        assertEquals(1, VaultToolsEngine.filterUnfoldered(listOf(oldOnly, newOnly)).size)
+    }
 }

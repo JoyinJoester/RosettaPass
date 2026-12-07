@@ -404,7 +404,7 @@ fun OtpQrImportScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
+internal fun OtpCameraScanner(onClose: () -> Unit, onResult: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var granted by remember {

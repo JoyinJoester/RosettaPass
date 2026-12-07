@@ -57,9 +57,11 @@
 
 - 「备份差异对比」重构（`BackupDiffSplitScreen.kt`）：直接复用 Monica `DatabaseManagerScreen` 的左右双栏分屏架构（支持分屏/单栏一键切换、触摸激活焦点栏高亮、`settingsSectionItemShape` 分段列表、左右栏独立搜索与排序、长按多选、点选条目弹出字段级并排对比 Sheet、支持一键载入当前工作台备份，以及 Monica 风格底部操作栏一键导入增量或所选条目）。
 
-本机最终测试签名 APK：6,851,163 字节（6.53 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
-没有网络及存储权限，v2/v3 签名（Android 调试密钥本地测试签名，同时输出至 `app/build/outputs/apk/release/app-release-local-test.apk` 与 `build/deliverables/RosettaPass-1.3.0-m3e-local-test.apk`）。SHA256：`5249533a079f38797235c3a89ce17f7f08d30107769410e4c9316c3ebf2821ff`。
-验证记录：JVM 单测 104/104 通过、`lintRelease` 零错误通过、`assembleRelease`（R8）通过；专用 MuMu（`127.0.0.1:16448`）冷启动 508ms，双栏分屏对比页实机截屏检查无异常，logcat 无 RosettaPass 崩溃或 ANR。
+- 进一步补全离线闭环能力：双栏对比新增跨栏复制（复制到右栏/复制到左栏）、整栏导入工作台导出、双库无损合并（保留新备份并补回仅旧有条目）与分组/标签搜索；Shamir 分片新增「可裁剪 A4 纸质分片卡 PDF」（虚线裁剪框 + 独立二维码 + 备用文本 + 手写保管栏），并在 Shamir 还原与加密密文解密页复用 `OtpCameraScanner` 与 `OtpQrImageDecoder` 打通「相机扫码 / 相册识图」全流程；分组拆分新增「未分组条目」子库入口，并补齐 `ToolsScreenUiTest` 自动化界面测试。
+
+本机最终测试签名 APK：6,867,547 字节（6.55 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
+没有网络及存储权限，v2/v3 签名（Android 调试密钥本地测试签名，同时输出至 `app/build/outputs/apk/release/app-release-local-test.apk` 与 `build/deliverables/RosettaPass-1.3.0-m3e-local-test.apk`）。SHA256：`70274a70eb55c2edc99728b5773261bf777454c9d67bc94d605ecd68a73d1d20`。
+验证记录：JVM 单测 105/105 通过、`lintRelease` 零错误通过、`assembleRelease`（R8）通过；专用 MuMu（`127.0.0.1:16448`）全量 debug instrumentation 33/33（含 `ToolsScreenUiTest` 2/2）通过，R8 release 冷启动 331ms，logcat 无 RosettaPass 崩溃或 ANR。
 
 此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 

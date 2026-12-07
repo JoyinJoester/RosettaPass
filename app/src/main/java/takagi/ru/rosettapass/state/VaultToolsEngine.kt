@@ -376,6 +376,42 @@ object VaultToolsEngine {
     fun filterByTag(items: List<VaultItem>, tag: String): List<VaultItem> =
         items.filter { tag.trim() in it.tags }
 
+    fun filterUnfoldered(items: List<VaultItem>): List<VaultItem> =
+        items.filter { it.folder.trim().isEmpty() }
+
+    /**
+     * Copies selected items from one pane into the opposite pane:
+     * updates the first item with the same match key in place, or appends if absent.
+     */
+    fun mergeCopyInto(target: List<VaultItem>, incoming: List<VaultItem>): List<VaultItem> {
+        if (incoming.isEmpty()) return target
+        val result = target.toMutableList()
+        val usedIds = result.map { it.id }.toMutableSet()
+        for (item in incoming) {
+            val key = itemMatchKey(item)
+            val existingIdx = result.indexOfFirst { itemMatchKey(it) == key }
+            val safeItem = if (item.id in usedIds && (existingIdx < 0 || result[existingIdx].id != item.id)) {
+                item.copy(id = java.util.UUID.randomUUID().toString())
+            } else item
+            if (existingIdx >= 0) {
+                result[existingIdx] = safeItem
+            } else {
+                result += safeItem
+            }
+            usedIds += safeItem.id
+        }
+        return result
+    }
+
+    /**
+     * Lossless two-backup merge: keeps everything in [newer] plus any entries that existed only in [older].
+     */
+    fun mergeLossless(older: List<VaultItem>, newer: List<VaultItem>): List<VaultItem> {
+        val report = diff(older, newer)
+        if (report.removed.isEmpty()) return newer
+        return mergeCopyInto(newer, report.removed)
+    }
+
     fun isWeakPassword(password: String): Boolean {
         if (password.length < 10) return true
         if (password.all { it.isDigit() }) return true

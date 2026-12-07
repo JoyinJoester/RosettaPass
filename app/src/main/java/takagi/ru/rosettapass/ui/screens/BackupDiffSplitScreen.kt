@@ -88,6 +88,7 @@ import takagi.ru.rosettapass.model.VaultItem
 import takagi.ru.rosettapass.state.StagingRepository
 import takagi.ru.rosettapass.state.VaultDiffResult
 import takagi.ru.rosettapass.state.VaultToolsEngine
+import takagi.ru.rosettapass.ui.icons.filled.ContentCopy
 import takagi.ru.rosettapass.ui.icons.rounded.Checklist
 import takagi.ru.rosettapass.ui.icons.rounded.Description
 import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
@@ -151,6 +152,7 @@ internal fun BackupDiffToolPage(
     var pendingPassword by remember { mutableStateOf<PendingDiffDecode?>(null) }
     var passwordInput by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<DiffDetailTarget?>(null) }
+    var transferNotice by remember { mutableStateOf<String?>(null) }
 
     fun decode(bytes: ByteArray, fileName: String, slot: Int, password: String?) {
         scope.launch {
@@ -274,6 +276,24 @@ internal fun BackupDiffToolPage(
         onOpenWorkbench()
     }
 
+    fun copySelectedToOtherPane() {
+        val src = if (activePane == 0) leftBundle else rightBundle
+        val dst = if (activePane == 0) rightBundle else leftBundle
+        if (src == null || dst == null || activeSelected.isEmpty()) return
+        val picked = src.items.filter { it.id in activeSelected }
+        val merged = VaultToolsEngine.mergeCopyInto(dst.items, picked)
+        val updatedDst = dst.copy(items = merged)
+        if (activePane == 0) {
+            rightBundle = updatedDst
+            leftSelected = emptySet()
+            transferNotice = if (isZh) "已复制 ${picked.size} 项到右栏" else "Copied ${picked.size} item(s) to right pane"
+        } else {
+            leftBundle = updatedDst
+            rightSelected = emptySet()
+            transferNotice = if (isZh) "已复制 ${picked.size} 项到左栏" else "Copied ${picked.size} item(s) to left pane"
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         // Header mirroring Monica DatabaseManagerScreen TopAppBar (dual-pane toggle + swap)
         ToolSubpageHeader(
@@ -387,6 +407,9 @@ internal fun BackupDiffToolPage(
                         if (isLeft) leftSelected = ids else rightSelected = ids
                     },
                     onOpenDetail = { row -> detailTarget = DiffDetailTarget(paneIdx, row) },
+                    onStageWholePane = {
+                        bundle?.let { b -> stageItems(b.items, b.sourceLabel, b.sourceFormat) }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -399,22 +422,26 @@ internal fun BackupDiffToolPage(
             diff = diff,
             onlyDiffs = onlyDiffs,
             selectedCount = activeSelected.size,
+            canCopyAcross = leftBundle != null && rightBundle != null,
+            transferNotice = transferNotice,
             busy = loading,
             isZh = isZh,
-            onToggleOnlyDiffs = { onlyDiffs = !onlyDiffs },
-            onSwitchPane = { activePane = 1 - activePane },
+            onToggleOnlyDiffs = { onlyDiffs = !onlyDiffs; transferNotice = null },
+            onSwitchPane = { activePane = 1 - activePane; transferNotice = null },
             onPickActive = {
+                transferNotice = null
                 if (activePane == 0) leftPicker.launch(arrayOf("*/*"))
                 else rightPicker.launch(arrayOf("*/*"))
             },
-            onStageDelta = {
-                val d = diff ?: return@BackupDiffActionBar
-                val delta = d.added + d.changed.map { it.newer }
-                val fmt = rightBundle?.sourceFormat ?: FormatId.MONICA_ZIP
+            onCopyAcross = ::copySelectedToOtherPane,
+            onStageLosslessMerge = {
+                val a = leftBundle ?: return@BackupDiffActionBar
+                val b = rightBundle ?: return@BackupDiffActionBar
+                val merged = VaultToolsEngine.mergeLossless(a.items, b.items)
                 stageItems(
-                    delta,
-                    if (isZh) "差异增量 (${delta.size})" else "Diff delta (${delta.size})",
-                    fmt
+                    merged,
+                    if (isZh) "双库无损合并 (${merged.size})" else "Merged backup (${merged.size})",
+                    b.sourceFormat
                 )
             },
             onStageSelected = {
@@ -501,6 +528,7 @@ private fun BackupDiffPane(
     onToggleSelect: (String) -> Unit,
     onSelectIds: (Set<String>) -> Unit,
     onOpenDetail: (PaneItemRow) -> Unit,
+    onStageWholePane: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activate by rememberUpdatedState(onActivate)
@@ -519,6 +547,8 @@ private fun BackupDiffPane(
                     (q.isEmpty() ||
                         row.item.title.contains(q, true) ||
                         row.item.username.contains(q, true) ||
+                        row.item.folder.contains(q, true) ||
+                        row.item.tags.any { it.contains(q, true) } ||
                         row.item.urls.any { it.contains(q, true) })
             }
             .sortedWith(
@@ -617,6 +647,10 @@ private fun BackupDiffPane(
                             DropdownMenuItem(
                                 text = { Text(if (descending) (if (isZh) "按名称正序" else "Sort A-Z") else (if (isZh) "按名称倒序" else "Sort Z-A")) },
                                 onClick = { menu = false; onToggleSort() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (isZh) "将本栏导入工作台导出" else "Stage this pane for export") },
+                                onClick = { menu = false; onStageWholePane() }
                             )
                             if (selecting) {
                                 DropdownMenuItem(
@@ -859,23 +893,27 @@ private fun BackupDiffActionBar(
     diff: VaultDiffResult?,
     onlyDiffs: Boolean,
     selectedCount: Int,
+    canCopyAcross: Boolean,
+    transferNotice: String?,
     busy: Boolean,
     isZh: Boolean,
     onToggleOnlyDiffs: () -> Unit,
     onSwitchPane: () -> Unit,
     onPickActive: () -> Unit,
-    onStageDelta: () -> Unit,
+    onCopyAcross: () -> Unit,
+    onStageLosslessMerge: () -> Unit,
     onStageSelected: () -> Unit,
     onSelectAllDiffs: () -> Unit,
     onClearSelection: () -> Unit
 ) {
     val side = if (activePane == 0) (if (isZh) "左栏（旧）" else "Left (old)") else (if (isZh) "右栏（新）" else "Right (new)")
-    val deltaCount = diff?.let { it.added.size + it.changed.size } ?: 0
+    val copyLabel = if (activePane == 0) (if (isZh) "复制到右栏" else "Copy →") else (if (isZh) "复制到左栏" else "← Copy")
 
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth().testTag("diff-action-bar")) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             val statusText = when {
-                selectedCount > 0 -> if (isZh) "$side · 已选 $selectedCount 项（长按可多选）" else "$side · $selectedCount selected"
+                selectedCount > 0 -> if (isZh) "$side · 已选 $selectedCount 项（可跨栏复制或导入导出）" else "$side · $selectedCount selected"
+                transferNotice != null -> transferNotice
                 diff != null -> if (isZh) {
                     "新增 +${diff.added.size} · 修改 ~${diff.changed.size} · 仅旧有 -${diff.removed.size} · 一致 ${diff.unchangedCount}"
                 } else {
@@ -886,7 +924,7 @@ private fun BackupDiffActionBar(
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (transferNotice != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)
@@ -908,6 +946,9 @@ private fun BackupDiffActionBar(
                 }
 
                 if (selectedCount > 0) {
+                    if (canCopyAcross) {
+                        barAction(Icons.Filled.ContentCopy, copyLabel, true, onCopyAcross)
+                    }
                     barAction(
                         Icons.Rounded.SaveAlt,
                         if (isZh) "导入($selectedCount)" else "Stage ($selectedCount)",
@@ -947,9 +988,9 @@ private fun BackupDiffActionBar(
                     )
                     barAction(
                         Icons.Rounded.Add,
-                        if (isZh) "导入增量" else "Stage +/Δ",
-                        deltaCount > 0,
-                        onStageDelta
+                        if (isZh) "合并双库" else "Merge both",
+                        diff != null,
+                        onStageLosslessMerge
                     )
                 }
             }

@@ -80,11 +80,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import takagi.ru.rosettapass.codec.otp.OtpQrImageDecoder
 import takagi.ru.rosettapass.model.FormatId
 import takagi.ru.rosettapass.model.VaultBundle
 import takagi.ru.rosettapass.model.VaultItem
@@ -97,6 +100,7 @@ import takagi.ru.rosettapass.state.StagingRepository
 import takagi.ru.rosettapass.state.VaultToolsEngine
 import takagi.ru.rosettapass.ui.components.MonicaSlider
 import takagi.ru.rosettapass.ui.icons.filled.ContentCopy
+import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
 import takagi.ru.rosettapass.ui.icons.rounded.QrCode2
 import takagi.ru.rosettapass.ui.icons.rounded.SaveAlt
 import takagi.ru.rosettapass.ui.icons.rounded.Visibility
@@ -125,6 +129,7 @@ internal fun BatchOrganizeSplitPage(
 
     val folders = remember(staging.items) { VaultToolsEngine.folderCounts(staging.items) }
     val tags = remember(staging.items) { VaultToolsEngine.tagCounts(staging.items) }
+    val unfolderedCount = remember(staging.items) { VaultToolsEngine.filterUnfoldered(staging.items).size }
     val preview = remember(staging.items, simplifyUrls, beautifyTitles) {
         VaultToolsEngine.organizeBatch(staging.items, simplifyUrls, beautifyTitles)
     }
@@ -196,7 +201,7 @@ internal fun BatchOrganizeSplitPage(
                 }
 
                 if (tab == 0) {
-                    if (folders.isEmpty() && tags.isEmpty()) {
+                    if (folders.isEmpty() && tags.isEmpty() && unfolderedCount == 0) {
                         item(key = "no_groups") {
                             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Text(
@@ -207,6 +212,21 @@ internal fun BatchOrganizeSplitPage(
                                     modifier = Modifier.fillMaxWidth().padding(18.dp)
                                 )
                             }
+                        }
+                    }
+                    if (unfolderedCount > 0 && folders.isNotEmpty()) {
+                        item(key = "unfoldered_bucket") {
+                            SplitBucketRow(
+                                name = if (isZh) "未分组条目" else "Unfoldered items",
+                                count = unfolderedCount,
+                                isZh = isZh,
+                                onSplit = {
+                                    val subset = VaultToolsEngine.filterUnfoldered(staging.items)
+                                    val fmt = staging.sources.firstOrNull()?.format ?: FormatId.MONICA_ZIP
+                                    StagingRepository.replaceWith(VaultBundle(if (isZh) "未分组 ($unfolderedCount)" else "Unfoldered ($unfolderedCount)", fmt, subset))
+                                    onOpenWorkbench()
+                                }
+                            )
                         }
                     }
                     if (folders.isNotEmpty()) {
@@ -395,8 +415,10 @@ internal fun ShamirSplitToolPage(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = split, 1 = combine
     var secretInput by remember { mutableStateOf("") }
+    var shareLabel by rememberSaveable { mutableStateOf("") }
     var showSecret by remember { mutableStateOf(false) }
     var totalShares by rememberSaveable { mutableIntStateOf(3) }
     var threshold by rememberSaveable { mutableIntStateOf(2) }
@@ -405,8 +427,52 @@ internal fun ShamirSplitToolPage(
     var combineInput by remember { mutableStateOf("") }
     var recovered by remember { mutableStateOf<String?>(null) }
     var showRecovered by remember { mutableStateOf(false) }
+    var scanningQr by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
+
+    fun appendShareTokens(rawTokens: List<String>) {
+        val valid = rawTokens.map(String::trim).filter { it.startsWith("rp-sss-v1:") }
+        if (valid.isEmpty()) {
+            error = if (isZh) "未在二维码中检测到 rp-sss-v1 分片" else "No rp-sss-v1 share found in QR"
+            return
+        }
+        val existing = combineInput.lines().map(String::trim).filter(String::isNotEmpty)
+        val merged = (existing + valid).distinct()
+        combineInput = merged.joinToString("\n")
+        val added = merged.size - existing.size
+        error = null
+        copiedNotice = if (isZh) "已录入 $added 份分片（当前共 ${merged.size} 份）" else "Added $added share(s) (${merged.size} total)"
+    }
+
+    val qrImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true; error = null
+            try {
+                val decoded = withContext(Dispatchers.Default) {
+                    uris.flatMap { uri -> runCatching { OtpQrImageDecoder.decode(context, uri) }.getOrDefault(emptyList()) }
+                }
+                appendShareTokens(decoded)
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (scanningQr) {
+        OtpCameraScanner(
+            onClose = { scanningQr = false },
+            onResult = { raw ->
+                scanningQr = false
+                appendShareTokens(listOf(raw))
+            }
+        )
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         ToolSubpageHeader(title = if (isZh) "门限分片与还原" else "Secret sharing (M-of-N)", onBack = onBack)
@@ -454,6 +520,14 @@ internal fun ShamirSplitToolPage(
                                         )
                                     }
                                 },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = shareLabel,
+                                onValueChange = { shareLabel = it },
+                                label = { Text(if (isZh) "分片卡名称（可选，如 MonicaPass 主密码）" else "Card label (optional, e.g. MonicaPass Master)") },
+                                singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -518,6 +592,76 @@ internal fun ShamirSplitToolPage(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
 
+                    if (generated.isNotEmpty()) {
+                        val dateTag = remember { SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) }
+                        val pdfName = "rosettapass-shamir-cards-$dateTag.pdf"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val pdf = withContext(Dispatchers.Default) {
+                                                EmergencyKitPdfGenerator.generateShamirCardsPdf(generated, shareLabel, isZh)
+                                            }
+                                            if (Build.VERSION.SDK_INT >= 29) {
+                                                withContext(Dispatchers.IO) { savePdfToDownloads(context, pdfName, pdf) }
+                                            }
+                                            pdf.fill(0)
+                                            copiedNotice = if (isZh) "已保存可裁剪 A4 分片卡到 Download/RosettaPass/$pdfName" else "Saved printable A4 share cards to Download/RosettaPass/$pdfName"
+                                        } catch (e: Exception) {
+                                            error = e.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                enabled = !busy && Build.VERSION.SDK_INT >= 29,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isZh) "保存分片卡 PDF" else "Save cards PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val pdf = withContext(Dispatchers.Default) {
+                                                EmergencyKitPdfGenerator.generateShamirCardsPdf(generated, shareLabel, isZh)
+                                            }
+                                            val file = withContext(Dispatchers.IO) {
+                                                ShareExportCache(context.cacheDir).create(pdfName, pdf)
+                                            }
+                                            pdf.fill(0)
+                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/pdf"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                clipData = ClipData.newRawUri(pdfName, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(send, pdfName))
+                                        } catch (e: Exception) {
+                                            error = e.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                enabled = !busy,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isZh) "分享 / 打印" else "Share / Print", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
                     generated.forEach { share ->
                         val qrOpen = expandedQr == share.index
                         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -556,6 +700,38 @@ internal fun ShamirSplitToolPage(
                 } else {
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(
+                                    onClick = { scanningQr = true },
+                                    enabled = !busy,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.QrCode2, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isZh) "相机扫码" else "Scan QR", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { qrImagePicker.launch(arrayOf("image/*")) },
+                                    enabled = !busy,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isZh) "识别图片" else "From image", maxLines = 1)
+                                }
+                            }
+                            val parsedCount = remember(combineInput) {
+                                combineInput.lines().map(String::trim).filter { it.startsWith("rp-sss-v1:") }.distinct().size
+                            }
+                            if (parsedCount > 0) {
+                                Text(
+                                    text = if (isZh) "已录入 $parsedCount 份不同分片" else "$parsedCount distinct share(s) loaded",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             OutlinedTextField(
                                 value = combineInput,
                                 onValueChange = { combineInput = it; error = null },
@@ -648,6 +824,46 @@ internal fun EmergencyAndShareToolPage(
     var showTokenQr by remember { mutableStateOf(false) }
     var incomingToken by remember { mutableStateOf("") }
     var decryptedItems by remember { mutableStateOf<List<VaultItem>>(emptyList()) }
+    var scanningShareQr by remember { mutableStateOf(false) }
+
+    val shareQrImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true; error = null
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    OtpQrImageDecoder.decode(context, uri).firstOrNull { it.trim().startsWith("rp-share-v1:") }
+                }
+                if (found != null) {
+                    incomingToken = found.trim()
+                    status = if (isZh) "已从图片识别加密密文，请输入临时口令解密" else "Loaded encrypted snippet from QR image"
+                } else {
+                    error = if (isZh) "图片中未找到 rp-share-v1 加密密文二维码" else "No rp-share-v1 QR found in image"
+                }
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (scanningShareQr) {
+        OtpCameraScanner(
+            onClose = { scanningShareQr = false },
+            onResult = { raw ->
+                scanningShareQr = false
+                if (raw.trim().startsWith("rp-share-v1:")) {
+                    incomingToken = raw.trim()
+                    error = null
+                    status = if (isZh) "已扫码填入加密密文" else "Scanned encrypted snippet"
+                } else {
+                    error = if (isZh) "扫描到的不是 rp-share-v1 加密分享码" else "Not a rp-share-v1 share QR"
+                }
+            }
+        )
+        return
+    }
 
     val selected = staging.selectedItems
 
@@ -883,6 +1099,28 @@ internal fun EmergencyAndShareToolPage(
                     } else {
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { scanningShareQr = true },
+                                        enabled = !busy,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.QrCode2, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isZh) "相机扫码" else "Scan QR", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { shareQrImagePicker.launch(arrayOf("image/*")) },
+                                        enabled = !busy,
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isZh) "识别图片" else "From image", maxLines = 1)
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = incomingToken,
                                     onValueChange = { incomingToken = it; error = null },
