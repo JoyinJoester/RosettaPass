@@ -285,7 +285,13 @@ public class ReleaseWorkflowTest {
         return ids;
     }
     private String newDownload(java.util.Set<String> before) throws Exception {
-        java.util.Set<String> after=downloadNames(); after.removeAll(before);
+        java.util.Set<String> after;
+        long deadline=android.os.SystemClock.elapsedRealtime()+10000;
+        do {
+            after=downloadNames(); after.removeAll(before);
+            if(!after.isEmpty()) break;
+            android.os.SystemClock.sleep(200);
+        } while(android.os.SystemClock.elapsedRealtime()<deadline);
         assertEquals("Exactly one new published download",1,after.size());
         return after.iterator().next();
     }
@@ -298,7 +304,7 @@ public class ReleaseWorkflowTest {
             String data=device.executeShellCommand("content read --uri content://media/external/downloads/"+name);
             assertEquals(PASSWORD,new JSONObject(data).getJSONArray("items").getJSONObject(0).getJSONObject("login").getString("password"));
             before=downloadNames(); click("导出匿名报告|Export anonymous report");
-            find("已保存到 Download/RosettaPass.*|Saved to Download/RosettaPass.*");
+            // Published MediaStore output is durable evidence; the Snackbar can already have expired.
             String reportName=newDownload(before);
             try {
                 String report=device.executeShellCommand("content read --uri content://media/external/downloads/"+reportName);

@@ -3,6 +3,8 @@ package takagi.ru.rosettapass
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -55,9 +57,16 @@ class ConverterUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1.25f, if (large) 1.5f else 1f)) {
                 RosettaPassTheme(darkTheme = dark, appearance = AppearanceConfig(palette = AppPalette.OCEAN_BLUE)) {
+                    val snackbar = remember { SnackbarHostState() }
+                    var exportBarHeightPx by remember { mutableIntStateOf(0) }
+                    val exportBarInset = with(LocalDensity.current) { exportBarHeightPx.toDp() }
+                    LaunchedEffect(ui.snackbarMessage) {
+                        ui.snackbarMessage?.let { snackbar.showSnackbar(it) }
+                    }
                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
                         Scaffold(Modifier.width(if (large) 320.dp else 400.dp)
                             .height(if (large) 640.dp else 800.dp).testTag("showcase"),
+                            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = exportBarInset)) },
                             topBar = { RosettaTopBar(stagedCount = state.items.size, isDirty = state.dirty, onOpenSettings = {}) },
                             bottomBar = { RosettaNavigation(tab, stagedCount = state.items.size, onSelectTab = { tab = it }) }) { padding ->
                             if (tab == 1) FormatsGuideScreen(Modifier.padding(padding)) else ConverterScreen(
@@ -66,7 +75,7 @@ class ConverterUiTest {
                                 onSelectTargetFormat = { ui = ui.copy(targetFormat = it) }, onOpenInspector = { inspector = true },
                                 onExportFile = { saved = FormatRegistry.exportBytes(state.selectedItems, ui.targetFormat).first },
                                 onShareFile = {}, onRefreshCxf = {}, onWipeAll = { state = StagingRepository.StagingState() },
-                                modifier = Modifier.padding(padding))
+                                modifier = Modifier.padding(padding), onExportBarHeight = { exportBarHeightPx = it })
                         }
                     }
                     if (inspector) ItemInspectorSheet(state.items, state.selectedIds, null, "", {}, {},
@@ -171,5 +180,22 @@ class ConverterUiTest {
         val settledFrame = screenshot("motion-import-13")
         assertFalse("Import should visibly transition before settling", requireNotNull(earlyFrame).sameAs(settledFrame))
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun statusMessageStaysAboveExportActionsAfterBackground() {
+        render()
+        compose.runOnIdle { load(false) }
+        compose.onNodeWithContentDescription("分享").assertIsDisplayed()
+        compose.runOnIdle { ui = ui.copy(snackbarMessage = "Synthetic share complete") }
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(300)
+        val message = compose.onNodeWithText("Synthetic share complete").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val share = compose.onNodeWithContentDescription("分享").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Status message must stay above the export actions", message.bottom < share.top)
+        screenshot("after-snackbar-return")
+        compose.mainClock.advanceTimeBy(6000)
+        compose.onNodeWithContentDescription("分享").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("转换并保存").assertIsDisplayed().assertIsEnabled()
     }
 }

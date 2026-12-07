@@ -149,6 +149,11 @@ private fun RosettaPassMainShell(
     var pendingAppendMode by rememberSaveable { mutableStateOf(false) }
     var launchedExportId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    var exportBarHeightPx by remember { mutableIntStateOf(0) }
+    val exportBarInset = with(androidx.compose.ui.platform.LocalDensity.current) {
+        if (selectedTab == 0 && staging.items.isNotEmpty() && ui.targetFormat != takagi.ru.rosettapass.model.FormatId.CXF_SYSTEM)
+            exportBarHeightPx.toDp() else 0.dp
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshCxfRegistration(context)
@@ -247,7 +252,10 @@ private fun RosettaPassMainShell(
         } else {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surface,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = {
+                    // Keep status messages above the measured action dock, including at large DPI/font sizes.
+                    SnackbarHost(snackbarHostState, Modifier.padding(bottom = exportBarInset))
+                },
                 topBar = {
                     if (selectedTab != 2) {
                         RosettaTopBar(
@@ -306,7 +314,8 @@ private fun RosettaPassMainShell(
                                 customCsvLauncher.launch(arrayOf("*/*"))
                             },
                             onExportReport = viewModel::prepareReport,
-                            onImportQr = { selectedTab = 0; viewModel.openQrImport() }
+                            onImportQr = { selectedTab = 0; viewModel.openQrImport() },
+                            onExportBarHeight = { exportBarHeightPx = it }
                         )
 
                         1 -> FormatsGuideScreen()

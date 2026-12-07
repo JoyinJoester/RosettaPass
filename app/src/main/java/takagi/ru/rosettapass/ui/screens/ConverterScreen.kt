@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -138,7 +139,8 @@ fun ConverterScreen(
     onCustomCsv: () -> Unit = {},
     onExportReport: (Boolean) -> Unit = {},
     onSaveDownloads: () -> Unit = {},
-    onImportQr: () -> Unit = {}
+    onImportQr: () -> Unit = {},
+    onExportBarHeight: (Int) -> Unit = {}
 ) {
     val isZh = LocalConfiguration.current.locales[0].language.startsWith("zh")
     val hasData = staging.items.isNotEmpty()
@@ -452,6 +454,7 @@ fun ConverterScreen(
 
             AnimatedVisibility(
                 visible = hasData && ui.targetFormat != FormatId.CXF_SYSTEM,
+                modifier = Modifier.onSizeChanged { onExportBarHeight(it.height) },
                 enter = slideInVertically(spatialSpec) { it } + fadeIn(effectsSpec),
                 exit = slideOutVertically(spatialSpec) { it } + fadeOut(effectsSpec)
             ) {
