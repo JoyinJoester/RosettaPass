@@ -23,11 +23,15 @@
 
 设备为专用 MuMu Android 15 / API 35 / x86_64；仅通过 ADB、instrumentation、UiAutomator 操作。所有数据均为合成样本。
 
-- `ConverterUiTest` 与 `AppearancePreviewTest`：5 项通过，包括真实 Monica ZIP 导入、选择、导出回读、格式搜索、日夜/调色/DPI、全宽设置和 320dp / 1.5 倍字体布局。
+- `ConverterUiTest` 与 `AppearancePreviewTest`：6 项通过，包括真实 Monica ZIP 导入、选择、导出回读、格式搜索、日夜/调色/DPI、全宽设置和 320dp / 1.5 倍字体布局。
 - `captureActualImportTransition` 按住并释放真实导入按钮，用 Compose 测试时钟每 48ms 采样，保存按压轮廓和导入过渡。采样用来检查动画状态变化，不是帧率或性能测量。
 - 图像来自非导出的 debug 测试 Activity；生产窗口的 `FLAG_SECURE` 与悬浮窗保护保持启用。
 - 本地帧：`build/m3e-preview/ui-preview/motion-press-*.png`、`motion-import-*.png`；实际帧合成：`build/m3e-preview/press-and-import.gif`。
 - 设置截图：`build/m3e-preview/appearance-preview/`。测试日志：`build/m3e-compose-final.log`、`build/m3e-debug-device.log`。
+
+验收发现并修正了提示条覆盖导出按钮的问题：提示条按实际测得的底栏高度上移，包含后台返回后的定位断言。报告验收等待 MediaStore 发布的新文件并读取内容，不依赖短暂提示文字。
+
+OTP 账号卡片可以继续完成退出动画，但关闭显示或切换账号时，二维码与验证码立即移除。`OtpWorkspaceUiTest` 在第一帧检查敏感内容已消失；修改前可稳定检出验证码残留。
 
 R8 release 工作流、第三方恢复、云端 API 32/35 和真机的结果分别记录在 [实施与验收](implementation-status.md)，不以 Compose 预览测试替代。
 

@@ -318,7 +318,9 @@ fun OtpWorkspace(items: List<VaultItem>, close: () -> Unit) {
                                             textAlign = TextAlign.Center,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                    } else if (!isRevealed) {
+                                    } else if (!isRevealed || !reveal || activeIndex != index) {
+                                        // AnimatedContent retains outgoing content during its exit. Revoke
+                                        // sensitive pixels immediately while the surrounding card animates.
                                         ExpressiveShapeIcon(
                                             icon = Icons.Rounded.QrCode2,
                                             restingShape = MaterialShapes.Sunny,

@@ -82,7 +82,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=takagi.ru.rosettapass.StartupTest,takagi.ru.rosettapass.OperationCancellationTest,takagi.ru.rosettapass.ExportProviderTest,takagi.ru.rosettapass.WorkbenchDeviceTest,takagi.ru.rosettapass.ItemEditorDeviceTest
+          script: bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=takagi.ru.rosettapass.StartupTest,takagi.ru.rosettapass.OperationCancellationTest,takagi.ru.rosettapass.ExportProviderTest,takagi.ru.rosettapass.WorkbenchDeviceTest,takagi.ru.rosettapass.ItemEditorDeviceTest,takagi.ru.rosettapass.OtpWorkspaceUiTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

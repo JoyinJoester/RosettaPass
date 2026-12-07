@@ -334,7 +334,7 @@ public class ReleaseWorkflowTest {
         click("显示二维码与验证码|Show QR and code");
         assertTrue(device.wait(Until.hasObject(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))),5000));
         find("[0-9]{6}"); click("下一个|Next");
-        assertFalse(device.hasObject(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))));
+        assertTrue("Account switch hides the previous QR", device.wait(Until.gone(By.desc(Pattern.compile("验证器迁移二维码|Authenticator transfer QR"))),1000));
         find("2 / 2.*"); click("关闭|Close"); selected(2);
     }
     @Test public void customCsvMappingTemplateThroughReleaseUi() throws Exception {
