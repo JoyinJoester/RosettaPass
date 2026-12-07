@@ -49,9 +49,15 @@
 - 重构「重复与冲突」：去除重复文件名与免责段落、新增安全的一键「全部替换」全局策略、以 1 排 4 选 1 M3E 连接式分段条取代两排大药丸、替换内部字段术语并加大列表底部留白避免被确认按钮遮挡。
 - 底部 Dock 新增第 2 个 Tab「工具」：提供离线「重复项清理」「备份差异对比」「备份校验与重加密」「导入前体检」四项 MonicaPass 互补工具（均纯内存运行，支持撤销与一键带入工作台导出），补齐 `VaultToolsEngineTest` JVM 单测。
 
-本机最终测试签名 APK：6,785,627 字节（6.47 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
-没有网络及存储权限，v2/v3 签名。SHA256：`5b6a2bfd650d0a4b3f9a1c9a01d3d41fad6e1bfdc72c50022ad361714723dd84`。
-在专用 MuMu 上完成 `StartupTest` / `OtpWorkspaceUiTest` / `ConverterUiTest` / `AppearancePreviewTest`（10/10）与 R8 release 定向工作流回归（含新界面编辑/撤销与选择字段合并 4/4），冷启动耗时约 300ms，logcat 无 RosettaPass 崩溃或 ANR。
+随后新增三项 MonicaPass 离线高阶辅助工具并复用 Monica 原生组件（`SettingsSection` 分组、`MonicaSlider` 滑块、零权限 `MediaStore.Downloads` 与 `ShareExportCache`/`FileProvider`）：
+- 「分组拆分与批量整理」（`BatchOrganizeSplitPage`）：按分组/标签一键拆分子库进工作台导出、批量精简登录路径与跟踪参数、主域名美化空标题/纯网址标题，以及全库批量重命名或删除标签（支持撤销）。
+- 「门限分片与还原」（`ShamirSplitToolPage` + `ShamirSecretSharing`）：纯离线 GF(256) Shamir M-of-N 分片（AES 不可约多项式 `0x11B` + 生成元 `3` + CRC32 校验，`rp-sss-v1:...`），支持二维码与 Android 13+ `EXTRA_IS_SENSITIVE` 剪贴板标记。
+- 「应急恢复卡与加密分享」（`EmergencyAndShareToolPage` + `EmergencyKitPdfGenerator` + `EncryptedShareSnippet`）：离线生成可打印 A4 PDF 恢复卡（手写主密码区、关键账号清单、2FA 恢复二维码网格）与口令加密密文（PBKDF2-HMAC-SHA256 210k + AES-256-GCM + GZIP，`rp-share-v1:...`），支持离线解密直接导入工作台。
+- 工具主页按 `数据清洗与整理`（3 项）与 `备份与灾备`（4 项）重新分组，并同步修复 `AppearanceSettingsTest`、`OtpQrImportTest` 与 `ReleaseWorkflowTest` 筛选动画竞态。
+
+本机最终测试签名 APK：6,834,779 字节（6.52 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
+没有网络及存储权限，v2/v3 签名（Android 调试密钥本地测试签名）。SHA256：`e4b8f37a46cc093764727a0d18f7fd963de83bb0c95c6aececd4318793159d18`。
+验证记录：JVM 单测 104/104（含 `CompanionToolsCryptoTest` 与扩展后的 `VaultToolsEngineTest`）通过、`lintRelease` 零错误通过；专用 MuMu（`127.0.0.1:16448`）全量 debug instrumentation 31/31 通过，R8 release 核心非 SAF E2E 4/4 通过，冷启动 451ms，新工具主页及分片/应急子页实机视觉检查无异常，logcat 无 RosettaPass 崩溃或 ANR。
 
 此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 

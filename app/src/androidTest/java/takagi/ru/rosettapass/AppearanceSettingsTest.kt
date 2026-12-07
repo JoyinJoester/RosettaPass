@@ -23,7 +23,7 @@ class AppearanceSettingsTest {
             StagingRepository.replaceWith(VaultBundle("Synthetic", FormatId.CHROME_CSV,
                 listOf(VaultItem(id = "appearance-fixture", type = ItemType.LOGIN, title = "Example", password = "synthetic only"))))
         }
-        compose.onNodeWithContentDescription("Appearance").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.nav_settings)).performClick()
         compose.onNodeWithTag("open_theme").performClick()
         compose.onNodeWithTag("mode_DARK").performScrollTo().performClick()
         compose.waitUntil { preferences.state.value.mode == ThemeMode.DARK }
@@ -70,7 +70,7 @@ class AppearanceSettingsTest {
     }
 
     @Test fun monicaPaletteEditorCancelSaveSeedsAndDpiPersist() {
-        compose.onNodeWithContentDescription("Appearance").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.nav_settings)).performClick()
         compose.onNodeWithTag("open_palette").performClick()
         selectPalette(AppPalette.OCEAN_BLUE)
         compose.onNodeWithTag("palette_OCEAN_BLUE").performClick()

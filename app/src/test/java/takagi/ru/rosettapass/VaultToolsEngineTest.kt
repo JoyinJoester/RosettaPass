@@ -84,4 +84,60 @@ class VaultToolsEngineTest {
         assertEquals(1, report.missingUrlItems.size)
         assertEquals("B", report.missingUrlItems.single().title)
     }
+
+    @Test
+    fun organizeBatchAndFolderTagSplit() {
+        val items = listOf(
+            VaultItem(
+                id = "1",
+                type = ItemType.LOGIN,
+                title = "https://accounts.google.com/signin?utm_source=test",
+                username = "a@gmail.com",
+                password = "Strong!Password123",
+                urls = listOf("https://accounts.google.com/signin?utm_source=test"),
+                folder = "Work",
+                tags = listOf("old", "mail")
+            ),
+            VaultItem(
+                id = "2",
+                type = ItemType.LOGIN,
+                title = "",
+                username = "b@github.com",
+                password = "Strong!Password456",
+                urls = listOf("https://github.com/login?return_to=%2F"),
+                folder = "Work",
+                tags = listOf("old")
+            ),
+            VaultItem(
+                id = "3",
+                type = ItemType.LOGIN,
+                title = "Steam",
+                username = "player",
+                password = "Strong!Password789",
+                urls = listOf("https://store.steampowered.com"),
+                folder = "Games",
+                tags = listOf("play")
+            )
+        )
+
+        val organized = VaultToolsEngine.organizeBatch(items, simplifyUrls = true, beautifyTitles = true)
+        assertEquals(2, organized.simplifiedUrls)
+        assertEquals(2, organized.beautifiedTitles)
+        assertEquals(listOf("https://accounts.google.com"), organized.items[0].urls)
+        assertEquals("accounts.google.com", organized.items[0].title)
+        assertEquals(listOf("https://github.com"), organized.items[1].urls)
+        assertEquals("github.com", organized.items[1].title)
+
+        val renamed = VaultToolsEngine.renameOrDeleteTag(items, "old", "migrated")
+        assertTrue(renamed[0].tags.contains("migrated"))
+        assertTrue("old" !in renamed[0].tags)
+
+        val deleted = VaultToolsEngine.renameOrDeleteTag(items, "old", "")
+        assertEquals(listOf("mail"), deleted[0].tags)
+        assertTrue(deleted[1].tags.isEmpty())
+
+        assertEquals(listOf("Work" to 2, "Games" to 1), VaultToolsEngine.folderCounts(items))
+        assertEquals(2, VaultToolsEngine.filterByFolder(items, "Work").size)
+        assertEquals(2, VaultToolsEngine.filterByTag(items, "old").size)
+    }
 }

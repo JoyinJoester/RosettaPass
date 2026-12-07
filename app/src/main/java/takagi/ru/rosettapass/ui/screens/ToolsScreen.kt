@@ -95,9 +95,12 @@ import takagi.ru.rosettapass.ui.icons.rounded.DeleteSweep
 import takagi.ru.rosettapass.ui.icons.rounded.EnhancedEncryption
 import takagi.ru.rosettapass.ui.icons.rounded.FolderOpen
 import takagi.ru.rosettapass.ui.icons.rounded.Layers
+import takagi.ru.rosettapass.ui.icons.rounded.Description
+import takagi.ru.rosettapass.ui.icons.rounded.GridView
+import takagi.ru.rosettapass.ui.icons.rounded.Key
 import takagi.ru.rosettapass.ui.icons.rounded.VerifiedUser
 
-private enum class ToolPage { HUB, DEDUP, DIFF, VERIFY, HEALTH }
+private enum class ToolPage { HUB, DEDUP, ORGANIZE, DIFF, VERIFY, HEALTH, SHAMIR, EMERGENCY }
 
 private data class PendingBackupDecode(
     val bytes: ByteArray,
@@ -159,11 +162,29 @@ fun ToolsScreen(
                 onBack = { page = ToolPage.HUB },
                 onOpenWorkbench = onOpenWorkbench
             )
+            ToolPage.ORGANIZE -> BatchOrganizeSplitPage(
+                staging = staging,
+                isZh = isZh,
+                onBack = { page = ToolPage.HUB },
+                onPickIntoWorkbench = onPickIntoWorkbench,
+                onOpenWorkbench = onOpenWorkbench
+            )
             ToolPage.HEALTH -> VaultHealthToolPage(
                 staging = staging,
                 isZh = isZh,
                 onBack = { page = ToolPage.HUB },
                 onPickIntoWorkbench = onPickIntoWorkbench
+            )
+            ToolPage.SHAMIR -> ShamirSplitToolPage(
+                isZh = isZh,
+                onBack = { page = ToolPage.HUB }
+            )
+            ToolPage.EMERGENCY -> EmergencyAndShareToolPage(
+                staging = staging,
+                isZh = isZh,
+                onBack = { page = ToolPage.HUB },
+                onPickIntoWorkbench = onPickIntoWorkbench,
+                onOpenWorkbench = onOpenWorkbench
             )
         }
     }
@@ -187,16 +208,15 @@ private fun ToolsHub(
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(top = 8.dp, bottom = 28.dp)
         ) {
             Text(
                 text = stringResource(R.string.nav_tools),
-                style = MaterialTheme.typography.headlineLargeEmphasized
+                style = MaterialTheme.typography.headlineLargeEmphasized,
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            SettingsSection(title = if (isZh) "数据清洗与整理" else "Clean & organize") {
                 ToolRow(
                     title = if (isZh) "重复项清理" else "Deduplicate & clean",
                     subtitle = if (isZh) "合并重复账号、清理空项与网址" else "Merge duplicates, empty logins & URLs",
@@ -206,27 +226,17 @@ private fun ToolsHub(
                     badge = if (dupCount > 0) "$dupCount" else null,
                     onClick = { onOpen(ToolPage.DEDUP) },
                     index = 0,
-                    count = 4
+                    count = 3
                 )
                 ToolRow(
-                    title = if (isZh) "备份差异对比" else "Backup diff",
-                    subtitle = if (isZh) "对比两份备份的新增与修改" else "Compare two backups side by side",
-                    icon = Icons.Rounded.Layers,
+                    title = if (isZh) "分组拆分与批量整理" else "Split & batch organize",
+                    subtitle = if (isZh) "按分组/标签拆分子库、精简网址与改标签" else "Split subsets, clean URLs & rename tags",
+                    icon = Icons.Rounded.GridView,
                     polygon = MaterialShapes.Clover4Leaf,
                     activePolygon = MaterialShapes.Cookie9Sided,
-                    onClick = { onOpen(ToolPage.DIFF) },
+                    onClick = { onOpen(ToolPage.ORGANIZE) },
                     index = 1,
-                    count = 4
-                )
-                ToolRow(
-                    title = if (isZh) "备份校验与重加密" else "Verify & re-encrypt",
-                    subtitle = if (isZh) "离线验证解密并一键换密导出" else "Test decryption and re-export safely",
-                    icon = Icons.Rounded.EnhancedEncryption,
-                    polygon = MaterialShapes.Gem,
-                    activePolygon = MaterialShapes.SoftBurst,
-                    onClick = { onOpen(ToolPage.VERIFY) },
-                    index = 2,
-                    count = 4
+                    count = 3
                 )
                 ToolRow(
                     title = if (isZh) "导入前体检" else "Vault hygiene check",
@@ -239,6 +249,49 @@ private fun ToolsHub(
                         if (issues > 0) "$issues" else null
                     },
                     onClick = { onOpen(ToolPage.HEALTH) },
+                    index = 2,
+                    count = 3
+                )
+            }
+
+            SettingsSection(title = if (isZh) "备份与灾备" else "Backup & recovery") {
+                ToolRow(
+                    title = if (isZh) "备份差异对比" else "Backup diff",
+                    subtitle = if (isZh) "对比两份备份的新增与修改" else "Compare two backups side by side",
+                    icon = Icons.Rounded.Layers,
+                    polygon = MaterialShapes.Cookie4Sided,
+                    activePolygon = MaterialShapes.Cookie9Sided,
+                    onClick = { onOpen(ToolPage.DIFF) },
+                    index = 0,
+                    count = 4
+                )
+                ToolRow(
+                    title = if (isZh) "备份校验与重加密" else "Verify & re-encrypt",
+                    subtitle = if (isZh) "离线验证解密并一键换密导出" else "Test decryption and re-export safely",
+                    icon = Icons.Rounded.EnhancedEncryption,
+                    polygon = MaterialShapes.Gem,
+                    activePolygon = MaterialShapes.SoftBurst,
+                    onClick = { onOpen(ToolPage.VERIFY) },
+                    index = 1,
+                    count = 4
+                )
+                ToolRow(
+                    title = if (isZh) "门限分片与还原" else "Secret sharing (M-of-N)",
+                    subtitle = if (isZh) "将主密码拆为 N 份，任凑 M 份离线还原" else "Split master key into N shares (any M restore)",
+                    icon = Icons.Rounded.Key,
+                    polygon = MaterialShapes.Cookie9Sided,
+                    activePolygon = MaterialShapes.SoftBurst,
+                    onClick = { onOpen(ToolPage.SHAMIR) },
+                    index = 2,
+                    count = 4
+                )
+                ToolRow(
+                    title = if (isZh) "应急恢复卡与加密分享" else "Emergency kit & share",
+                    subtitle = if (isZh) "生成可打印 A4 PDF 恢复卡与临时加密密文" else "Printable A4 recovery PDF & encrypted snippets",
+                    icon = Icons.Rounded.Description,
+                    polygon = MaterialShapes.Flower,
+                    activePolygon = MaterialShapes.Sunny,
+                    onClick = { onOpen(ToolPage.EMERGENCY) },
                     index = 3,
                     count = 4
                 )
@@ -249,7 +302,7 @@ private fun ToolsHub(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ToolSubpageHeader(
+internal fun ToolSubpageHeader(
     title: String,
     onBack: () -> Unit,
     trailing: @Composable (() -> Unit)? = null
@@ -277,7 +330,7 @@ private fun ToolSubpageHeader(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyStagingPrompt(
+internal fun EmptyStagingPrompt(
     hint: String,
     onPick: () -> Unit
 ) {

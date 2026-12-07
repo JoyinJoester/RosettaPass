@@ -795,6 +795,7 @@ public class ReleaseWorkflowTest {
         click("查看并勾选|Inspect & Select"); click("取消筛选结果|Clear visible");
         find("已选 0 / 共 2 项|0 of 2 selected");
         UiObject2 search=device.findObject(By.clazz("android.widget.EditText")); search.setText("Second");
+        device.wait(Until.gone(By.text("First Login")), 5000);
         device.waitForIdle();
         // Tap the title node directly so an open soft keyboard cannot intercept the lower half of the taller card.
         find("Second Login").click();

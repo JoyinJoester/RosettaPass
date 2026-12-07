@@ -280,6 +280,102 @@ object VaultToolsEngine {
         )
     }
 
+    data class BatchOrganizeResult(
+        val items: List<VaultItem>,
+        val simplifiedUrls: Int,
+        val beautifiedTitles: Int
+    )
+
+    private val loginPathRegex = Regex("/(login|signin|sign-in|log-in|auth|oauth|sso)(/.*)?$", RegexOption.IGNORE_CASE)
+
+    fun simplifyUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return runCatching {
+            val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
+            val uri = URI(withScheme)
+            val host = uri.host ?: return trimmed.trimEnd('/')
+            val scheme = uri.scheme ?: "https"
+            val port = if (uri.port > 0 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
+            val path = (uri.rawPath ?: "").replace(loginPathRegex, "").trimEnd('/')
+            "$scheme://$host$port$path"
+        }.getOrElse { trimmed.substringBefore('?').trimEnd('/') }
+    }
+
+    fun organizeBatch(
+        items: List<VaultItem>,
+        simplifyUrls: Boolean,
+        beautifyTitles: Boolean
+    ): BatchOrganizeResult {
+        var simplifiedCount = 0
+        var titleCount = 0
+        val next = items.map { item ->
+            var updated = item
+            if (simplifyUrls && item.urls.isNotEmpty()) {
+                val cleaned = item.urls.map(::simplifyUrl).filter(String::isNotEmpty).distinct()
+                if (cleaned != item.urls) {
+                    simplifiedCount++
+                    updated = updated.copy(urls = cleaned)
+                }
+            }
+            if (beautifyTitles) {
+                val t = updated.title.trim()
+                val looksRawUrl = t.isEmpty() || t.startsWith("http://", true) || t.startsWith("https://", true)
+                if (looksRawUrl) {
+                    val host = updated.urls.firstOrNull()?.let(::normalizeHost).orEmpty()
+                        .ifBlank { normalizeHost(t) }
+                    if (host.isNotBlank() && host != t) {
+                        titleCount++
+                        updated = updated.copy(title = host)
+                    }
+                }
+            }
+            updated
+        }
+        return BatchOrganizeResult(next, simplifiedCount, titleCount)
+    }
+
+    fun renameOrDeleteTag(items: List<VaultItem>, oldTag: String, newTag: String): List<VaultItem> {
+        val target = oldTag.trim()
+        val replacement = newTag.trim()
+        if (target.isEmpty()) return items
+        return items.map { item ->
+            if (target !in item.tags) item
+            else {
+                val nextTags = item.tags.mapNotNull { tag ->
+                    if (tag == target) replacement.takeIf(String::isNotEmpty) else tag
+                }.distinct()
+                item.copy(tags = nextTags)
+            }
+        }
+    }
+
+    fun folderCounts(items: List<VaultItem>): List<Pair<String, Int>> {
+        return items.mapNotNull { it.folder.trim().takeIf(String::isNotEmpty) }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key to it.value }
+    }
+
+    fun tagCounts(items: List<VaultItem>): List<Pair<String, Int>> {
+        return items.flatMap { it.tags }
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key to it.value }
+    }
+
+    fun filterByFolder(items: List<VaultItem>, folder: String): List<VaultItem> =
+        items.filter { it.folder.trim() == folder.trim() }
+
+    fun filterByTag(items: List<VaultItem>, tag: String): List<VaultItem> =
+        items.filter { tag.trim() in it.tags }
+
     fun isWeakPassword(password: String): Boolean {
         if (password.length < 10) return true
         if (password.all { it.isDigit() }) return true

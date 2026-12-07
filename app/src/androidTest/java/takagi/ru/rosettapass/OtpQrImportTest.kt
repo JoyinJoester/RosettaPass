@@ -56,6 +56,7 @@ class OtpQrImportTest {
     @Test fun importReviewSurvivesRotationRejectsBadCodeAndPreservesExistingItems() {
         compose.runOnIdle { StagingRepository.replaceWith(VaultBundle("Existing", FormatId.CHROME_CSV,
             listOf(VaultItem(type = ItemType.LOGIN, title = "Existing login", password = "synthetic")))) }
+        click(R.string.action_append_source)
         click(R.string.qr_import)
         paste(fixture("part1"))
         compose.onNodeWithText(text(R.string.qr_confirm)).assertIsNotEnabled()
@@ -118,6 +119,7 @@ class OtpQrImportTest {
         compose.onNodeWithText(text(R.string.qr_images)).assertIsEnabled()
         paste(fixture("standard"))
         click(R.string.qr_confirm)
+        compose.waitUntil(10000) { !vm.ui.value.isBusy && StagingRepository.state.value.items.size == 1 }
         assertEquals(1, StagingRepository.state.value.items.size)
     }
 }
