@@ -21,8 +21,16 @@ class OtpWorkspaceUiTest {
         compose.mainClock.autoAdvance = false
         compose.setContent { RosettaPassTheme { OtpWorkspace(accounts) {} } }
         compose.mainClock.advanceTimeBy(1000)
+        fun scrollTo(text: String) {
+            // Smaller emulators need animated scrolling before the clock is frozen for assertions.
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithText(text).performScrollTo()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+        }
         fun reveal() {
-            compose.onNodeWithText("显示二维码与验证码").performScrollTo().performClick()
+            scrollTo("显示二维码与验证码")
+            compose.onNodeWithText("显示二维码与验证码").performClick()
             compose.mainClock.advanceTimeBy(1000)
             compose.onNodeWithContentDescription("验证器迁移二维码").assertExists()
         }
@@ -39,7 +47,8 @@ class OtpWorkspaceUiTest {
         hidden()
         compose.mainClock.advanceTimeBy(1000)
         reveal()
-        compose.onNodeWithText("隐藏二维码与验证码").performScrollTo().performClick()
+        scrollTo("隐藏二维码与验证码")
+        compose.onNodeWithText("隐藏二维码与验证码").performClick()
         hidden()
     }
 }

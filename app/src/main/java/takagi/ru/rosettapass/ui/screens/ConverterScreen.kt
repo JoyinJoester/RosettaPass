@@ -324,12 +324,13 @@ fun ConverterScreen(
                             .padding(top = 6.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = stringResource(R.string.conversion_title),
                                     style = MaterialTheme.typography.headlineMediumEmphasized
@@ -347,9 +348,10 @@ fun ConverterScreen(
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = if (isZh) "迁移向导" else "Guide",
+                                    text = if (isZh) "迁移向导" else "Migration guide",
                                     style = MaterialTheme.typography.labelMediumEmphasized,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -770,7 +772,7 @@ private fun ExpressiveQuickImportGrid(
                                 Text(
                                     text = spec.subtitle,
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = spec.contentColor.copy(alpha = 0.72f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -891,7 +893,7 @@ private fun CxfReadyCard(
                     Text(
                         text = if (isZh) "系统传输协议 · 实验性" else "System exchange · Experimental",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

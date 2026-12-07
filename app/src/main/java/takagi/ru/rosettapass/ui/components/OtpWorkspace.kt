@@ -309,7 +309,7 @@ fun OtpWorkspace(items: List<VaultItem>, close: () -> Unit) {
                                             Icons.Rounded.Warning,
                                             contentDescription = null,
                                             modifier = Modifier.size(36.dp),
-                                            tint = MaterialTheme.colorScheme.tertiary
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
                                             text = if (zh) "此类型或参数暂不支持二维码核验，请使用原生备份。"

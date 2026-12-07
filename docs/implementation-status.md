@@ -21,50 +21,47 @@
 | P2-3 验证器迁移工作区 | 标准 TOTP/HOTP 二维码、账号分页、默认隐藏、临时验证码、逐账号确认；RFC 4226/6238 向量 | Google 专有二维码仍为导入；导出使用标准 OTP；Steam/Yandex/mOTP 使用原生备份，HOTP 不自动递增 |
 | P2-4 Passkey/加密容器 | 保留既有容器能力；增加迁移后 ES256/RSA/Ed25519 私钥对原公钥的签名验证 | 真网站注册/登录、系统提供方、硬件绑定密钥不可用本机格式测试代替；Proton PGP 等尚不支持 |
 
-## 本地验证
+## M3E 界面与本地验证（2026-12-07）
 
-本次仅使用专用 MuMu 索引 2（RosettaPassAcceptance，Android 15/API 35，x86_64）及合成数据。
-只用 ADB、instrumentation、UiAutomator 操作 Android，不使用电脑鼠标，不触碰索引 0 或其他模拟器。
+本轮新的 Claude Code 会话独立重新设计了界面。采用 `MaterialExpressiveTheme`、`MotionScheme.expressive()`、`MaterialShapes` 与 `Morph`，并更新主导航、工作台、设置及相关弹窗。设计与动效说明见 [UI 记录](ui-redesign.md)。
 
-- JVM：97 项通过；kotpass：11 项通过。
-- lintRelease：0 错误、42 条建议，依赖更新/版本目录等建议仍保留。
-- 独立 PyKeePass：附件字节、标签、历史版本及 UUID 一致。
-- Bitwarden 官方 2026.11.1 解析器：14 条检查通过，包括既有 13 条格式路径和原生身份与 SSH 字段，脚本 `tools/verify-official-importers.cjs`。
-- 独立 Python ZIP/JSON：1PUX 同名附件的不同字节、Document 引用、路径和大小校验通过，脚本 `tools/verify-attachment-export.py`。
-- MuMu debug：原有 11 项通过，含下载落盘、CSV 特殊字符、队列失败继续、撤销、跨页面清空、过期清空、过期导出审查拒绝及有损导出保留未保存标记；另增加标签逐行输入 UI 回归，1 项通过。
-- 最终 R8 release：后台锁定/系统 PIN 解锁、原版 KeePassDX 4.5.9 打开转换后的 KDBX 两项通过。KeePassDX 使用接收端正常 ACTION_VIEW 临时读取授权；核对两条标题与用户名，不替代其 SAF 选择器路径。
-- R8 release 14 项工作台回归全部通过（496.875 秒）：编辑/撤销/向导/OTP、CSV 模板、字段合并、语言/隐私、连续分享、Monica 加密、外观、Google 二维码、浏览器、慢读取取消、相机生命周期、一万条凭证、下载报告及九份原生备份。
-- 随后的来源核算补丁增加 Proton 附件/降级计数和被跳过 Bitwarden 记录的历史计数；新包的原生备份、下载报告、系统锁定、KeePassDX 四项复核通过（294.628 秒）。标签编辑修正后的最终 release 编辑/撤销/向导/OTP 回归通过（31.466 秒）；这组结果属于 UI 重设计前的基线，新界面需重新验收。
-- MuMu 原生另存为仍失败；KeePassDX 自身的文件选择器同样因未取得 URI 权限失败，保留失败日志。
+仅使用专用 MuMu 索引 2（RosettaPassAcceptance，Android 15 / API 35 / x86_64）及合成数据；
+通过 ADB、instrumentation、UiAutomator 操作，不使用电脑鼠标。
 
-本机测试签名 APK：6,638,171 字节（6.33 MiB），四种 ABI；v2/v3 签名通过，没有网络及存储权限。
-最终标签编辑修正产物 SHA256：`ab3f0942721aabcf5f02a6626a93c8623bad52f6fd226d0ca9e29ffc8aefc6ea`。
+| 检查 | 结果与范围 |
+| --- | --- |
+| JVM | app 97 项通过；kotpass 11 项基线通过，模块未改动 |
+| 构建与 lint | debug、R8 release 与测试包构建成功；lint 0 错误、47 条警告，未将警告算作已清零 |
+| Debug 设备 | 12 项通过：启动、取消、分享 provider、队列、CSV、编辑、过期清理、下载回读等 |
+| 界面与外观 | 6 项通过：实际 Monica ZIP 导入/导出回读、搜索、按压与导入逐帧采样、日夜/调色/DPI、设置全宽、320dp / 1.5 倍字体、提示条与导出按钮不重叠 |
+| OTP 首帧隐藏 | 1 项通过；修改前可检出切换账号后验证码仍留在退出动画，修改后首帧即移除二维码与验证码；动画只保留非敏感卡片内容 |
+| R8 常规工作台 | 14 项完整回归中 13 项通过；唯一失败是随后已修正的 OTP 退出动画首帧检查，最终包单独复测该流程，结果见下文 |
+| 独立格式基线 | PyKeePass 检查附件字节/标签/历史/UUID；Bitwarden 官方 2026.11.1 解析器 14 条检查；独立 ZIP/JSON 检查 1PUX Document 引用与附件字节。格式代码未因界面重设计而修改 |
 
-验收脚本：`tools/run-release-e2e.py`，默认 14 项工作台 + 5 项 SAF，用 `--serial` 指定专用设备，
-检查实际测试结果而非 ADB 退出码。CI 对 API 32/35 分别运行 debug 和 R8 release，
-并使用固定版本的 Bitwarden 官方解析器、PyKeePass 和独立 ZIP/JSON 验证。
-所有密码、OTP、附件与账号样本均为合成数据；正式发布签名未配置。
+完整 R8 回归包含连续分享后回读旧 URI、清空后撤销读取、下载文件与匿名报告实际内容、九份原生备份、一万条记录、Monica 加密、浏览器特殊字段、Google 二维码、相机生命周期、慢读取取消、CSV 模板、字段合并、语言与外观持久化。不能将这些结果解释为每个厂商都已原生恢复。
 
-远端基线 [CI 47778862486](https://github.com/JoyinJoester/RosettaPass/actions/runs/47778862486)：
-构建/JVM/lint/官方解析器/独立附件检查通过，API 32 与 API 35 debug 设备测试通过；
-release API 32 有 12/19 项失败，API 35 有 10/19 项失败。大多为滚动后未点击到按钮、控件被裁切、设置切换时序，以及目标格式选择未生效。
-已据失败 XML 修复滚动稳定性和可见控件定位；新自动化在 MuMu 320dp 的编辑、外观/DPI 与下载三项通过。
-云端尚需重跑，不能视为完整验收通过。首轮 UI 已被用户否定，正在由新的 Claude Code 会话重新设计真正的 M3E 界面。
-首次云端运行暴露的旧 SDK `tools` 包和测试模块 SDK 版本不一致问题已修正，不依赖本机 SDK 缓存。
+验收发现的界面缺陷已逐项修正：提示条按真实底栏高度上移，不再遮挡底部分享按钮；OTP 退出动画即时撤销敏感内容；浅色海洋蓝等主题下状态文案与快捷卡片副标题改用高对比度主题色 token；已导入工作台英文迁移向导按钮文案与首页统一为 "Migration guide" 并支持换行；条目筛选底栏补充 `imePadding()` 避免键盘遮挡搜索结果。报告检查等待 MediaStore 的已发布文件并读取内容，避免以短暂提示代替成功证据。
+
+本机最终测试签名 APK：6,769,243 字节（6.46 MiB），包含 arm64-v8a、armeabi-v7a、x86、x86_64；
+没有网络及存储权限，v2/v3 签名。SHA256：`a4e089df5c5b993c058df8231aaf22f4e0a377584cea1d2cb5e7e8170d7528ed`。
+在专用 MuMu 上冷启动耗时约 425ms，logcat 无 RosettaPass 崩溃或 ANR。
+
+此前 [CI 47795661353](https://github.com/JoyinJoester/RosettaPass/actions/runs/47795661353) 中 `verify` 通过，但暴露了三类问题：`OtpWorkspaceUiTest` 在小屏模拟器的冻结时钟滚动报错、已导入工作台英文按钮文案不一致（"Guide" 与 "Migration guide"），以及 `Inspect & Select` 搜索键盘弹起后点击卡片下半部被遮挡。本次已一并修正，并在 MuMu 上复测通过 `OtpWorkspaceUiTest` + `ConverterUiTest`（6/6）及定向 R8 release 回归（3/3）；云端 API 32/35 将在新提交推送后重跑验证。
 
 本地证据：
 
-- `build/workbench-final-release/instrumentation.log`：14 项 release 完整回归。
-- `build/workbench-mumu-delivery-verification.log`：来源核算修正后的四项复核。
-- `build/workbench-mumu-editor-tags.log`：标签换行输入设备测试。
-- `build/workbench-mumu-editor-release.log`：最终 release 编辑/撤销/向导/OTP 复核。
-- `build/workbench-mumu-debug-final.log`：debug 11 项。
-- `build/workbench-mumu-keepass-native.log`、`build/keepass-permission-diagnostics.log`：KeePassDX SAF 失败。
-- `build/workbench-mumu-release-regression.log`：原生 CreateDocument 失败。
-- `build/workbench-apk-check.json`、`build/workbench-apk-signature.txt`：体积/权限/ABI/SHA256 与签名。
+- `build/m3e-otp-fix-build.log`：最终构建/lint。
+- `build/m3e-debug-device.log`：12 项 debug。
+- `build/m3e-compose-final.log`：6 项界面；`build/m3e-preview/`：截图与真实采样帧 GIF。
+- `build/m3e-otp-first-frame-before.log`、`build/m3e-otp-first-frame-after.log`：首帧缺陷及修复回归。
+- `build/m3e-release-full/instrumentation.log`：首次 14 项中的两项失败，保留证据。
+- `build/m3e-snackbar-debug-fix.log`：连续分享与下载报告两项修正后通过。
+- `build/m3e-release-final/instrumentation.log`：13/14 项通过，OTP 动画失败随后修复。
+- `build/m3e-apk-check.json`、`build/m3e-apk-signature.txt`：体积/权限/ABI/SHA256 与签名。
 
-检查 crash 缓冲未发现 RosettaPass 崩溃；MuMu 的 `app_process` / `uiautomator` 辅助命令退出时有 SIGSEGV，
-不能把该环境的日志说成完全无崩溃，也不能将它误记为 RosettaPass 闪退。
+MuMu 原生 CreateDocument 仍有 URI 授权失败基线；KeePassDX 自身的文件选择器亦有相同失败。
+下载/分享成功不能替代 SAF 验收。vivo X100 / Android 17 ARM64、真实网站 Passkey 登录、两个真实应用的 CXF 传输、原版 1Password 附件恢复均未实测。
+MuMu 的 `app_process` / `uiautomator` 辅助命令退出存在 SIGSEGV 记录，不能将它误报成 RosettaPass 闪退。
 
 ## 交付约束
 

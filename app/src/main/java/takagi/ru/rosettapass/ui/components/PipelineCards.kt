@@ -373,11 +373,17 @@ fun TranslationBridgeCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (isDirty) {
-                        Text(
-                            text = if (isZh) "未保存" else "Unsaved",
-                            style = MaterialTheme.typography.labelMediumEmphasized,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = if (isZh) "未保存" else "Unsaved",
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
 
@@ -439,8 +445,11 @@ fun TranslationBridgeCard(
                         Text(
                             text = summaryParts,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (!count.complete || count.skipped > 0) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                count.skipped > 0 -> MaterialTheme.colorScheme.error
+                                !count.complete -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(start = 2.dp)
                         )
                     }

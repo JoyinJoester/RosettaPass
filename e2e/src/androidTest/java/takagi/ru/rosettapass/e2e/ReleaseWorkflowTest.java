@@ -397,6 +397,10 @@ public class ReleaseWorkflowTest {
             click("App language"); click("简体中文");
             settingValue("应用语言", "简体中文"); settingValue("分享文件有效期", "5 min");
         } finally {
+            if (findTextOrDescription(Pattern.compile("应用语言|App language")) == null) {
+                UiObject2 settingsTab = findTextOrDescription(Pattern.compile("设置|Settings"));
+                if (settingsTab != null) { settingsTab.click(); device.waitForIdle(); }
+            }
             click("应用语言|App language"); click("跟随系统|System");
             click("分享文件有效期|Share file lifetime"); click("60 min");
             click("返回时清理过期任务|Clear stale task on return"); click("关闭|Off");
@@ -791,7 +795,11 @@ public class ReleaseWorkflowTest {
         click("查看并勾选|Inspect & Select"); click("取消筛选结果|Clear visible");
         find("已选 0 / 共 2 项|0 of 2 selected");
         UiObject2 search=device.findObject(By.clazz("android.widget.EditText")); search.setText("Second");
-        click("Second Login"); find("已选 1 / 共 2 项|1 of 2 selected");
+        device.waitForIdle();
+        // Tap the title node directly so an open soft keyboard cannot intercept the lower half of the taller card.
+        find("Second Login").click();
+        device.waitForIdle();
+        find("已选 1 / 共 2 项|1 of 2 selected");
         device.pressBack(); device.waitForIdle();
         sendFixture("empty.csv"); find("未找到可导入.*|No supported credentials.*");
         find("已选 1 / 共 2 项|1 of 2 selected");

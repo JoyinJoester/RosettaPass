@@ -327,7 +327,7 @@ fun ConversionReview(items: List<VaultItem>, target: FormatId, onDismiss: () -> 
                         val hasLoss = row.failed || row.outputCount == 0 || row.fields.any { it.outcome == FieldOutcome.LOST }
                         val statusTint = when {
                             hasLoss -> MaterialTheme.colorScheme.error
-                            row.affected -> MaterialTheme.colorScheme.tertiary
+                            row.affected -> MaterialTheme.colorScheme.onTertiaryContainer
                             else -> MaterialTheme.colorScheme.primary
                         }
                         Surface(
